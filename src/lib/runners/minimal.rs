@@ -44,9 +44,9 @@ impl CellOp {
 
 #[derive(Clone, Debug)]
 pub struct BasicAnimation {
-    cell: usize,
-    visibility: CellOp,
-    targeting: CellOp,
+    pub cell: usize,
+    pub visibility: CellOp,
+    pub targeting: CellOp,
 }
 
 #[derive(Clone, Default, Debug)]
@@ -64,6 +64,7 @@ pub struct BasicTimeline {
 pub struct Presentation {
     pub states_dyn: DoubleFilter,
     pub states_const: Vec<ShapeConstState>,
+    pub names: Vec<String>,
     pub trigger_update: Filter,
     pub timeline: BasicTimeline,
     pub target: (f32, f32),
@@ -77,6 +78,7 @@ impl Presentation {
         slide.shapes.sort_by_key(|s| s.1.z());
         let total_size = slide.shapes.iter().map(|e| e.1.size()).sum();
         let mut refs = vec![0; slide.shapes.len()];
+        let mut names = Vec::with_capacity(total_size);
         let mut trigger_update = Filter::new(total_size);
         let mut shapes_dyn = DoubleFilter::new(total_size);
         let mut shapes_const = Vec::with_capacity(total_size);
@@ -98,6 +100,7 @@ impl Presentation {
                         h,
                         hide: name.contains("HIDE"),
                     });
+                    names.push(name);
                 }
                 Shape::Group { .. } => unimplemented!("groups"),
             };
@@ -150,6 +153,7 @@ impl Presentation {
                 main_context,
                 contexts,
             },
+            names,
             trigger_update,
             states_dyn: shapes_dyn,
             states_const: shapes_const,

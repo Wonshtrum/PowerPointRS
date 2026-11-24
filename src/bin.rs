@@ -9,6 +9,14 @@ use powerpointrs::{
 };
 
 fn main() {
+    let w = 3;
+    let h = 3;
+    let slide = experiments::wireworld(h, w);
+    let presentation = MinimalPresentation::from(slide, (0., 2.));
+    let c = powerpointrs::runners::compiled::Ir::from_min(&presentation);
+    let s = powerpointrs::runners::compiled::process(c);
+    powerpointrs::runners::compiled::footer(&presentation.names);
+    return;
     let slide = experiments::rule110(60, 60);
     let width = slide.width;
     let mut presentation = MinimalPresentation::from(slide, (0., 20.));

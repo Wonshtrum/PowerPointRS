@@ -76,7 +76,7 @@ pub struct Z(pub isize, pub isize, pub isize);
 pub enum Shape {
     Shape {
         z: Z,
-        name: &'static str,
+        name: String,
         state: ShapeState,
     },
     Group {
@@ -85,7 +85,7 @@ pub enum Shape {
     },
 }
 impl Shape {
-    pub fn new(x: f32, y: f32, w: f32, h: f32, z: Z, color: Color, name: &'static str) -> Shape {
+    pub fn new(x: f32, y: f32, w: f32, h: f32, z: Z, color: Color, name: String) -> Shape {
         Shape::Shape {
             z,
             name,
@@ -130,8 +130,8 @@ macro_rules! shape {
         $( let _z = $crate::z!($($z),*); )?
            let _c = $crate::Color::BLACK;
         $( let _c = $c.into(); )?
-           let _n = "";
-        $( let _n = $n; )?
+           let _n = "".to_string();
+        $( let _n = $n.to_string(); )?
         $crate::Shape::Shape {
             z: _z,
             name: _n,

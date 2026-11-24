@@ -21,16 +21,17 @@ struct Cell {
 
 impl Cell {
     fn new(s: &mut Slide, x: f32, y: f32) -> Self {
-        let base = shape!(@s, x, y, W, W, z=(5));
-        let wire = shape!(@s, x, y, W, W, z=(4), c=(255, 200, 0));
-        let tail = shape!(@s, x, y, W, W, z=(3), c=(255, 0, 0));
-        let head = shape!(@s, x, y, W, W, z=(-1), c=(0, 0, 255));
+        let name = format!("OUTPUT+INPUT+({},{})", x as usize, y as usize);
+        let base = shape!(@s, x, y, W, W, z=(5), n="BASE");
+        let wire = shape!(@s, x, y, W, W, z=(4), c=(255, 200, 0), n=format!("WIRE+{name}"));
+        let tail = shape!(@s, x, y, W, W, z=(3), c=(255, 0, 0), n=format!("TAIL+{name}"));
+        let head = shape!(@s, x, y, W, W, z=(-1), c=(0, 0, 255), n=format!("HEAD+{name}"));
 
         let mw = W / 3.0;
         let counter = std::array::from_fn(|i| {
             let debug_x = DEBUG * (x + 12.0 * W);
             let debug_y = DEBUG * (y + (i as f32 + 3.0) * mw);
-            shape!(@s, debug_x, debug_y, mw * 3.0, mw, z=(0), c=(100, 100, 100))
+            shape!(@s, debug_x, debug_y, mw * 3.0, mw, z=(0), c=(100, 100, 100), n="COUNT")
         });
         const DIRECTIONS: [(usize, usize); 8] = [
             (0, 0),
@@ -46,11 +47,11 @@ impl Cell {
             let (i, j) = DIRECTIONS[k];
             let debug_x = DEBUG * (x + i as f32 * mw + 6.0 * W);
             let debug_y = DEBUG * (y + j as f32 * mw);
-            shape!(@s, debug_x, debug_y, mw, mw, z=(0), c=(0, 255, 0))
+            shape!(@s, debug_x, debug_y, mw, mw, z=(0), c=(0, 255, 0), n="N")
         });
 
-        let confirm = shape!(@s, TX, TY, W, W, z=(2), c=(0, 255, 255));
-        let delete = shape!(@s, x, y, W, W, z=(0), c=(255, 100, 0), n="HIDE");
+        let confirm = shape!(@s, TX, TY, W, W, z=(2), c=(0, 255, 255), n="CONFIRM");
+        let delete = shape!(@s, x, y, W, W, z=(0), c=(255, 100, 0), n="DELETE+HIDE");
 
         for i in 0..3 {
             if i < 2 {
@@ -133,6 +134,7 @@ pub fn wireworld(rows: usize, cols: usize) -> Slide {
     for i in 0..cols {
         for j in 0..rows {
             let cell = &cells[j][i];
+            cell.on_head(&mut s);
             let mut c = 0usize;
             for di in 0..3 {
                 for dj in 0..3 {
@@ -144,7 +146,6 @@ pub fn wireworld(rows: usize, cols: usize) -> Slide {
                     if ni >= 0 && nj >= 0 && ni < cols as isize && nj < rows as isize {
                         let neighbour = &cells[nj as usize][ni as usize];
                         anim!(@s, neighbour.connect[c] => Target(TX, TY), on=cell.head);
-                        cell.on_head(&mut s);
                     }
                     c += 1;
                 }
@@ -152,10 +153,10 @@ pub fn wireworld(rows: usize, cols: usize) -> Slide {
         }
     }
 
-    let cover = shape!(@s, OX, OY, cols as f32 * W, rows as f32 * W, c=(255, 0, 0));
-    let start = shape!(@s, TX, TY, W, W, z=(-1), c=(0, 255, 0));
+    let cover = shape!(@s, OX, OY, cols as f32 * W, rows as f32 * W, z=(-6), c=(255, 0, 0), n="COVER");
+    let start = shape!(@s, TX, TY, W, W, z=(-1), c=(0, 255, 0), n="START");
     let update = shape!(@s, TX, TY, W, W, z=(6), c=(255, 0, 255), n="UPDATE");
-    let step = shape!(@s, TX, TY, W, W, z=(-1), c=(255, 0, 255));
+    let step = shape!(@s, TX, TY, W, W, z=(-1), c=(255, 0, 255), n="STEP");
 
     anim!(@s, cover => Disappear);
     anim!(@s, step => Appear, on=update);
