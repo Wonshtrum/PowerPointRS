@@ -11,10 +11,13 @@ use powerpointrs::{
 fn main() {
     let w = 3;
     let h = 3;
-    let slide = experiments::wireworld(h, w);
-    let presentation = MinimalPresentation::from(slide, (0., 2.));
-    let c = powerpointrs::runners::compiled::Ir::from_min(&presentation);
-    let s = powerpointrs::runners::compiled::process(c);
+    //let slide = experiments::wireworld(h, w);
+    //let presentation = MinimalPresentation::from(slide, (0., 2.));
+    let slide = experiments::rule110(5, 5);
+    let presentation = MinimalPresentation::from(slide, (0., 20.));
+    let ir = powerpointrs::runners::compiled::Ir::from_min(&presentation);
+    powerpointrs::runners::compiled::footer(&presentation.names);
+    let _ = powerpointrs::runners::compiled::process(&ir, 10_000);
     powerpointrs::runners::compiled::footer(&presentation.names);
     return;
     let slide = experiments::rule110(60, 60);

@@ -9,7 +9,8 @@ struct Cell {
 #[rustfmt::skip]
 impl Cell {
     fn new(s: &mut Slide, x: f32, y: f32, w: f32, z: Z, first: bool, last: bool) -> Self {
-        let main = shape!(@s,x, y, w, w, Z=z);
+        let name = if first { "INPUT+OUTPUT" } else { "OUTPUT" };
+        let main = shape!(@s,x, y, w, w, Z=z, n=name);
         let reset = shape!(@s,x, y - if first { w } else { 0. }, w, w, Z=z, c=(0, 255, 255));
         anim!(@s, main => Appear, on=reset);
         anim!(@s, main => Place, on=main);
@@ -73,7 +74,7 @@ pub fn rule110(rows: usize, cols: usize) -> Slide {
     }
     let mut controlers = vec![];
     for i in 0..N_M {
-        let s0 = shape!(@s,(N_GROUP+i+1) as f32*(W+1.), 0., W, W, z=(-1-(N_M as isize)), c=(200, 200, 200));
+        let s0 = shape!(@s,(N_GROUP+i+1) as f32*(W+1.), 0., W, W, z=(-1-(N_M as isize)), c=(200, 200, 200), n="INPUT");
         let s1 = shape!(@s,(N_GROUP+i+1) as f32*(W+1.), 0., W, W, z=(-1-(N_M as isize)), c=(200, 0, 0));
         let s2 = shape!(@s,(N_GROUP+i+1) as f32*(W+1.), W, W, W);
         controlers.push(s0);
@@ -145,13 +146,16 @@ pub fn rule110(rows: usize, cols: usize) -> Slide {
         }
         let x = cols-1;
         if y < rows-1 {
-            let tmp = shape!(@s,ox-(x as f32 +1.)*(W_CELL+D), oy+(y as f32)*(W_CELL+D), W_CELL, W_CELL, z=(1+rows-y), c=(255, 255, 0), n="UPDATE");
+            let tmp = shape!(@s,ox-(x as f32 +1.)*(W_CELL+D), oy+(y as f32)*(W_CELL+D), W_CELL, W_CELL, z=(1+rows-y), c=(255, 255, 0));
+            let tmp2 = shape!(@s,ox-(x as f32 +1.)*(W_CELL+D), oy+(y as f32)*(W_CELL+D), W_CELL, W_CELL, z=(1+rows-y), c=(255, 255, 0), n="UPDATE");
             anim!(@s, tmp => Target(TX, TY), on=last);
             anim!(@s, call_in[(x+1)%N_GROUP] => Appear, on=tmp);
             anim!(@s, cells[x][y+1].reset => Target(TX, TY), on=tmp);
             anim!(@s, cells[x][y+1].reset => Appear, on=tmp);
-            anim!(@s, tmp => Place, c=true, on=tmp);
-            last = tmp;
+            anim!(@s, tmp => Place, on=tmp);
+            anim!(@s, tmp2 => Target(TX, TY), on=tmp);
+            anim!(@s, tmp2 => Place, on=tmp2);
+            last = tmp2;
         }
     }
 

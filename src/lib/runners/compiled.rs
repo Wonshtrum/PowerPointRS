@@ -1,12 +1,14 @@
+use std::collections::BTreeMap;
 use std::fmt::Write;
 
 use crate::filters::{CELL_MASK, CELL_SHIFT, CELL_SIZE};
-use crate::runners::minimal::Presentation as Min;
+use crate::runners::minimal::{Presentation as Min, ShapeConstState};
+use crate::Color;
 
 pub type W = usize;
 pub const NONE: u32 = u32::MAX;
 
-#[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
 pub struct Upd {
     pub cell: u32,
     pub v_clr: W,
@@ -14,6 +16,44 @@ pub struct Upd {
     pub t_clr: W,
     pub t_set: W,
 }
+
+impl std::fmt::Debug for Upd {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Upd")
+            .field("v_clr", &BinCellDebug::raw(self.v_clr))
+            .field("v_set", &BinCellDebug::raw(self.v_set))
+            .field("t_clr", &BinCellDebug::raw(self.t_clr))
+            .field("t_set", &BinCellDebug::raw(self.t_set))
+            .finish()
+    }
+}
+
+struct BinCellDebug<'a> {
+    cell: W,
+    dwarf: Option<&'a [ShapeConstState]>,
+}
+impl<'a> BinCellDebug<'a> {
+    fn raw(cell: W) -> Self {
+        Self { cell, dwarf: None }
+    }
+}
+impl<'a> std::fmt::Debug for BinCellDebug<'a> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        for i in 0..CELL_SIZE {
+            if self.cell >> i & 1 == 0 {
+                f.write_char('_')?;
+            } else if let Some(c) = self.dwarf.and_then(|d| d.get(i)) {
+                let Color { r, g, b } = c.color;
+                f.write_fmt(format_args!("\x1b[48;2;{r};{g};{b}m1\x1b[m"))?;
+            } else {
+                f.write_char('#')?;
+            }
+        }
+        f.write_char('|')?;
+        Ok(())
+    }
+}
+
 impl Upd {
     fn is_empty(&self) -> bool {
         (self.v_clr | self.v_set | self.t_clr | self.t_set) == 0
@@ -42,6 +82,7 @@ pub struct Ir {
     // pub constraints: Vec<Expr>,
     /// click sections of each shape (empty = no context: falls to main / dead)
     pub secs: Vec<Vec<Upd>>,
+    pub dwarf: Vec<ShapeConstState>,
 }
 
 trait ToBits {
@@ -69,9 +110,6 @@ impl Ir {
             .iter()
             .map(|name| name.contains("OUTPUT"))
             .to_bits(m);
-        //p.names.iter().map(|name| name.).chunks(CELL_SIZE).map(|names|)
-        //let input = p.names.iter().enumerate().filter_map(|(i, name)| name.contains("INPUT").then_some(i as u32)).collect();
-        //let output = p.names.iter().enumerate().filter_map(|(i, name)| name.contains("OUTPUT").then_some(i as u32)).collect();
         for sec in &p.timeline.main_context.animations {
             for a in sec {
                 v[a.cell] &= !a.visibility.unset;
@@ -108,6 +146,7 @@ impl Ir {
             input,
             output,
             secs,
+            dwarf: p.states_const.clone(),
         }
     }
     pub fn n_writes(&self) -> usize {
@@ -151,12 +190,15 @@ pub fn footer(names: &[String]) {
     while !end {
         end = true;
         print!("     ");
-        for name in &names {
+        for (j, name) in names.iter().enumerate() {
             if let Some(c) = name.chars().skip(i).next() {
                 print!("{c}");
                 end = false;
             } else {
                 print!(" ");
+            }
+            if (j + 1) % CELL_SIZE == 0 {
+                print!("|");
             }
         }
         println!("");
@@ -171,6 +213,10 @@ fn each_bit(cell: u32, mut m: W, mut f: impl FnMut(usize)) {
         m &= m - 1;
     }
 }
+#[inline(always)]
+fn shape_bit(shape: usize) -> (u32, W) {
+    ((shape >> CELL_SHIFT) as u32, 1 << (shape & CELL_MASK))
+}
 
 #[derive(Clone, PartialEq, Eq)]
 /// pTV
@@ -180,26 +226,39 @@ pub struct State {
     pub p10: Vec<W>,
     pub p11: Vec<W>,
 }
-impl std::fmt::Debug for State {
+impl State {
+    fn debug<'a>(&'a self, dwarf: &'a [ShapeConstState]) -> DebugState<'a> {
+        DebugState { state: self, dwarf }
+    }
+}
+
+struct DebugState<'a> {
+    state: &'a State,
+    dwarf: &'a [ShapeConstState],
+}
+impl<'a> std::fmt::Debug for DebugState<'a> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        for (n, p) in [
-            ("p00", &self.p00),
-            ("p01", &self.p01),
-            ("p10", &self.p10),
-            ("p11", &self.p11),
+        let len = self.dwarf.len();
+        for (n, p, nl) in [
+            ("p00", &self.state.p00, true),
+            ("p01", &self.state.p01, true),
+            ("p10", &self.state.p10, true),
+            ("p11", &self.state.p11, false),
         ] {
             f.write_str(n)?;
             f.write_str(": ")?;
-            for c in 0..p.len() {
-                for b in 0..CELL_SIZE {
-                    if p[c] & (1 << b) == 0 {
-                        f.write_char('_')?;
-                    } else {
-                        f.write_char('1')?;
-                    }
+            for (i, cell) in p.iter().copied().enumerate() {
+                let a = i << CELL_SHIFT;
+                let b = std::cmp::min(len, (i + 1) << CELL_SHIFT);
+                BinCellDebug {
+                    cell,
+                    dwarf: self.dwarf.get(a..b),
                 }
+                .fmt(f)?;
             }
-            f.write_char('\n')?;
+            if nl {
+                f.write_char('\n')?;
+            }
         }
         Ok(())
     }
@@ -213,6 +272,17 @@ impl State {
             p10: vec![0; n],
             p11: vec![0; n],
         }
+    }
+    fn from_ir(ir: &Ir) -> Self {
+        let mut s = Self::new(ir.m);
+        for c in 0..ir.m {
+            let (t, v, i) = (ir.t[c], ir.v[c], ir.input[c]);
+            s.p00[c] = !t & (!v | i);
+            s.p01[c] = !t & (v | i);
+            s.p10[c] = t & (!v | i);
+            s.p11[c] = t & (v | i);
+        }
+        s
     }
     fn join(&mut self, o: &State) -> bool {
         let mut ch = false;
@@ -264,25 +334,9 @@ impl State {
     fn dw(&self, c: usize) -> W {
         self.p11[c] & !(self.p00[c] | self.p01[c] | self.p10[c])
     }
-    /// V surely 0
     #[inline]
-    fn kz_v(&self, c: usize) -> W {
-        !(self.p10[c] | self.p11[c])
-    }
-    /// V surely 1
-    #[inline]
-    fn ko_v(&self, c: usize) -> W {
-        !(self.p00[c] | self.p01[c])
-    }
-    /// T surely 0
-    #[inline]
-    fn kz_t(&self, c: usize) -> W {
-        !(self.p01[c] | self.p11[c])
-    }
-    /// T surely 1
-    #[inline]
-    fn ko_t(&self, c: usize) -> W {
-        !(self.p00[c] | self.p10[c])
+    fn any(&self, c: usize) -> W {
+        self.p00[c] | self.p01[c] | self.p10[c] | self.p11[c]
     }
     /// descending list of shapes that may be selected, up to the first sure one
     fn candidates(&self) -> Vec<(usize, bool)> {
@@ -300,6 +354,17 @@ impl State {
             }
         }
         out
+    }
+    fn first_candidate(&self) -> Option<(usize, bool)> {
+        for c in (0..self.p00.len()).rev() {
+            let (m, d) = (self.pw(c), self.dw(c));
+            if m != 0 {
+                let b = CELL_SIZE - 1 - m.leading_zeros() as usize;
+                let def = d >> b & 1 != 0;
+                return Some(((c << CELL_SHIFT) + b, def));
+            }
+        }
+        None
     }
     /// child state when candidate i is the selected shape (all higher candidates are not W)
     fn refine(&self, cands: &[(usize, bool)], i: usize) -> State {
@@ -320,97 +385,460 @@ impl State {
     }
 }
 
-#[derive(Clone, PartialEq, Eq)]
-pub struct Diff {
-    pub t0: Vec<W>,
-    pub t1: Vec<W>,
-    pub v0: Vec<W>,
-    pub v1: Vec<W>,
+#[derive(Debug, Clone)]
+struct Pending {
+    shape: usize,
+    writes: Vec<Upd>,
 }
-impl std::fmt::Debug for Diff {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        for (n, p) in [
-            (" t0", &self.t0),
-            (" t1", &self.t1),
-            (" v0", &self.v0),
-            (" v1", &self.v1),
-        ] {
-            f.write_str(n)?;
-            f.write_str(": ")?;
-            for c in 0..p.len() {
-                for b in 0..CELL_SIZE {
-                    if p[c] & (1 << b) == 0 {
-                        f.write_char('_')?;
-                    } else {
-                        f.write_char('1')?;
-                    }
+
+impl Pending {
+    fn is_empty(&self) -> bool {
+        self.writes.iter().all(Upd::is_empty)
+    }
+    fn prune_dead_writes(&mut self, overwrites: &[Upd]) {
+        self.writes.iter_mut().for_each(|upd| {
+            for over in overwrites {
+                if upd.cell == over.cell {
+                    let t_mask = over.t_clr | over.t_set;
+                    let v_mask = over.v_clr | over.v_set;
+                    upd.t_clr &= !t_mask;
+                    upd.t_set &= !t_mask;
+                    upd.v_clr &= !v_mask;
+                    upd.v_set &= !v_mask;
                 }
             }
-            f.write_char('\n')?;
-        }
-        Ok(())
+        });
+        self.writes.retain(|upd| !upd.is_empty())
     }
 }
 
-impl Diff {
-    fn new(n: usize, v: bool) -> Self {
-        let v = if v { !0 } else { 0 };
+#[derive(Clone)]
+struct LazyState {
+    base: State,
+    pending: Vec<Pending>,
+}
+
+impl LazyState {
+    fn from_ir(ir: &Ir) -> Self {
         Self {
-            t0: vec![v; n],
-            t1: vec![v; n],
-            v0: vec![v; n],
-            v1: vec![v; n],
+            base: State::from_ir(ir),
+            pending: Vec::new(),
         }
     }
-    fn set(&mut self, v: bool) {
-        let v = if v { !0 } else { 0 };
-        for i in 0..self.t0.len() {
-            self.t0[i] |= v;
-            self.t1[i] |= v;
-            self.v0[i] |= v;
-            self.v1[i] |= v;
+
+    fn view(&self) -> State {
+        let mut state = self.base.clone();
+        // INVARIANT: pending writes commute
+        for p in &self.pending {
+            for u in &p.writes {
+                let c = u.cell as usize;
+                let a00 = state.p00[c];
+                let a01 = state.p01[c];
+                let a10 = state.p10[c];
+                let a11 = state.p11[c];
+                // T update (per V plane)
+                let keep = !(u.t_clr | u.t_set);
+                let s0 = a00 | a10;
+                let s1 = a01 | a11;
+                let b00 = (a00 & keep) | (s0 & u.t_clr);
+                let b10 = (a10 & keep) | (s0 & u.t_set);
+                let b01 = (a01 & keep) | (s1 & u.t_clr);
+                let b11 = (a11 & keep) | (s1 & u.t_set);
+                // V update (per T plane)
+                let keep = !(u.v_clr | u.v_set);
+                let s0 = b00 | b01;
+                let s1 = b10 | b11;
+                let c00 = (b00 & keep) | (s0 & u.v_clr);
+                let c01 = (b01 & keep) | (s0 & u.v_set);
+                let c10 = (b10 & keep) | (s1 & u.v_clr);
+                let c11 = (b11 & keep) | (s1 & u.v_set);
+
+                // join base configuration with pending configuration
+                state.p00[c] |= c00;
+                state.p01[c] |= c01;
+                state.p10[c] |= c10;
+                state.p11[c] |= c11;
+            }
         }
+        state
     }
-    fn union(&mut self, other: &Self) {
-        for i in 0..self.t0.len() {
-            self.t0[i] |= other.t0[i];
-            self.t1[i] |= other.t1[i];
-            self.v0[i] |= other.v0[i];
-            self.v1[i] |= other.v1[i];
-        }
+
+    fn writers_on(&self, shape: usize) -> Vec<usize> {
+        let (cell, bit) = shape_bit(shape);
+        self.pending
+            .iter()
+            .enumerate()
+            .filter_map(|(i, p)| {
+                p.writes
+                    .iter()
+                    .any(|upd| {
+                        upd.cell == cell
+                            && (upd.t_clr | upd.t_set | upd.v_clr | upd.v_set) & bit != 0
+                    })
+                    .then_some(i)
+            })
+            .collect::<Vec<_>>()
     }
-    fn intersect(&mut self, other: &Self) {
-        for i in 0..self.t0.len() {
-            self.t0[i] &= other.t0[i];
-            self.t1[i] &= other.t1[i];
-            self.v0[i] &= other.v0[i];
-            self.v1[i] &= other.v1[i];
+
+    fn defer(&mut self, shape: usize, mut writes: Vec<Upd>, chain: Option<usize>) {
+        let (cell, bit) = shape_bit(shape);
+        // INVARIANT: pending shape state is completely known when resolved
+        if let Some(u) = writes.iter_mut().find(|u| u.cell == cell) {
+            if (u.t_clr & bit) == 0 {
+                u.t_set |= bit;
+            }
+            if (u.v_clr & bit) == 0 {
+                u.v_set |= bit;
+            }
+            // INVARIANT: a shape can only be deferred if it deactivates itself
+            assert_eq!((u.t_clr | u.v_clr) & bit, bit)
+        } else {
+            // INVARIANT: a shape can only be deferred if it deactivates itself
+            // <=> a deferred shape overwrites itself
+            unreachable!();
         }
+        if let Some(chain) = chain {
+            let p = self
+                .pending
+                .iter_mut()
+                .find(|p| p.shape == chain)
+                .expect("chain on existing shape");
+            merge(&mut p.writes, &writes);
+            self.prune_dead_writers();
+        } else {
+            self.pending.push(Pending { shape, writes });
+        }
+        self.base.p11[cell as usize] &= !bit;
+        // INVARIANT: a shape can only be deferred if p11 is set as well as at least one other configuration
+        assert_eq!(self.base.any(cell as usize) & bit, bit);
+    }
+
+    fn prune_dead_writes(&mut self, overwrites: &[Upd]) {
+        self.pending
+            .iter_mut()
+            .for_each(|p| p.prune_dead_writes(overwrites));
+        self.prune_dead_writers();
+    }
+    fn prune_dead_writers(&mut self) {
+        self.pending.retain(|p| !p.is_empty())
+    }
+
+    fn decide_zero(&self, index: usize) -> LazyState {
+        let mut s = self.clone();
+        s.pending.remove(index);
+        // INVARIANT: shape was deferred and already set not p11
+        s
+    }
+
+    fn decide_one(&self, index: usize) -> LazyState {
+        let mut s = self.clone();
+        let writer = s.pending.remove(index);
+        // INVARIANT: TODO prove pending writes have the same effect now as when the shape was deferred
+        s.base.apply(&writer.writes);
+        s.prune_dead_writes(&writer.writes);
+        s
     }
 }
 
-pub fn process(ir: Ir) -> State {
-    let mut s = State::new(ir.m);
-    for c in 0..ir.m {
-        let (t, v, i) = (ir.t[c], ir.v[c], ir.input[c]);
-        s.p00[c] = !t & (!v | i);
-        s.p01[c] = !t & (v | i);
-        s.p10[c] = t & (!v | i);
-        s.p11[c] = t & (v | i);
-    }
-    println!("{s:?}");
-    let mut union_set = Diff::new(ir.m, false);
-    //let mut ctx = Vec::new();
-    for _ in 0..4 {
-        let cands = s.candidates();
-        for (c, d) in &cands {
-            println!("| {c} {d} {:?}", ir.names[*c]);
+fn merge(writes: &mut Vec<Upd>, others: &[Upd]) {
+    writes.iter_mut().for_each(|u| {
+        others.iter().for_each(|o| {
+            if u.cell == o.cell {
+                *u = u.then(o)
+            }
+        })
+    });
+    for o in others {
+        if !writes.iter().any(|u| u.cell == o.cell) {
+            writes.push(*o);
         }
-        if let [(c, d), ..] = cands.as_slice() {
-            s = s.refine(&[(*c, *d)], 0);
-            s.apply(&ir.secs[*c]);
-        }
-        println!("{s:?}");
     }
-    s
+    writes.retain(|u| !u.is_empty());
+}
+
+//
+// {a,b,c} LUT
+//  -> [0,0,0] => ...
+//  -> [0,0,1] => ...
+//  -> [0,1,0] => ...
+//  -> [0,1,1] => ...
+//  -> [1,0,0] => ...
+//  -> [1,0,1] => ...
+//  -> [1,1,0] => ...
+//  -> [1,1,1] => ...
+//
+// {a,b,c} ONE-HOT
+//  -> [0,0,0] => ...
+//  -> [0,0,1] => ...
+//  -> [0,1,0] => ...
+//  -> [1,0,0] => ...
+//
+// {a,b,c} INDEPENDANT
+//  -> [0,b,c] => ...
+//    -> [0,0,c] => ...
+//      -> [0,0,0] => ...
+//      -> [0,0,1] => ...
+//    -> [0,1,c] => ...
+//      -> [0,1,0] => ...
+//      -> [0,1,1] => ...
+//  -> [1,b,c] => ...
+//    -> [1,0,c] => ...
+//      -> [1,0,0] => ...
+//      -> [1,0,1] => ...
+//    -> [1,1,c] => ...
+//      -> [1,1,0] => ...
+//      -> [1,1,1] => ...
+//
+
+enum Branch {
+    Single {
+        shape: u32,
+        on_0: (Vec<Upd>, usize),
+        on_1: (Vec<Upd>, usize),
+    },
+    Many {
+        shapes: Vec<u32>,
+        table: BTreeMap<u64, (Vec<Upd>, usize)>,
+    },
+}
+
+struct Node {
+    state: State,
+    branch: Branch,
+}
+
+pub fn process(ir: &Ir, limit: usize) -> Vec<()> {
+    let dwarf = &ir.dwarf;
+    println!("{}", dwarf.len());
+    let mut cfg = Vec::new();
+    let mut work = vec![LazyState::from_ir(ir)];
+    while let Some(mut s) = work.pop() {
+        let view = s.view();
+        println!(
+            "pending: {:?}",
+            s.pending.iter().map(|p| p.shape).collect::<Vec<_>>()
+        );
+        println!("{:?}", view.debug(dwarf));
+        let Some((shape, def)) = view.first_candidate() else {
+            println!("halt!");
+            break;
+        };
+        let writers = s.writers_on(shape);
+        {
+            print!("      ");
+            let mut i = 0;
+            let candidates = view.candidates();
+            for (c, d) in candidates.iter().rev() {
+                let c = c + c / CELL_SIZE;
+                print!("{:>pad$}", if *d { '^' } else { '?' }, pad = c - i);
+                i = c;
+            }
+            println!("");
+        }
+        println!("candidates: {:?}", view.candidates());
+        println!("first hit: {shape}");
+
+        let writes = ir.secs[shape].as_slice();
+        let (cell, bit) = shape_bit(shape);
+        let can_be_deferred = writes
+            .iter()
+            .any(|u| u.cell == cell && (u.t_clr | u.v_clr) & bit != 0);
+        if can_be_deferred && writers.len() == 1 {
+            let chain = s.pending[writers[0]].shape;
+            println!("chain {shape} on {chain}");
+            // INVARIANT: TODO prove this is sound
+            // a candidate that can be set pending and depends on a single pending shape does not need to split
+            // we can merge it as a pending chain
+            // TODO: shape in Pending reference the first in the chain and may need a generation
+            s.defer(shape, writes.to_vec(), Some(chain));
+            break;
+        }
+        if !writers.is_empty() {
+            // shape is dirty
+            assert!(!def);
+
+            let candidates_record = view.candidates();
+            let writers_record = writers
+                .iter()
+                .map(|i| s.pending[*i].shape)
+                .collect::<Vec<_>>();
+            println!("writers: {writers_record:?}");
+
+            let mut writer = writers[0];
+            let mut work: Vec<(LazyState, Vec<bool>, usize)> = Vec::new();
+            let mut decisions = Vec::new();
+            let mut rank = 0;
+            let mut table = BTreeMap::new();
+            'next: loop {
+                println!(
+                    "decisions: {decisions:?}, writer: {}",
+                    s.pending[writer].shape
+                );
+                let s0 = s.decide_zero(writer);
+                println!("if zero:\n{:?}", s0.view().debug(dwarf));
+                let mut d0 = decisions.clone();
+                d0.push(false);
+                work.push((s0, d0, rank + 1));
+                let s1 = s.decide_one(writer);
+                println!("if one:\n{:?}", s1.view().debug(dwarf));
+                let mut d1 = decisions.clone();
+                d1.push(true);
+                work.push((s1, d1, rank + 1));
+                while let Some((next, next_d, next_r)) = work.pop() {
+                    let Some((next_shape, next_def)) = next.view().first_candidate() else {
+                        panic!("can that happen???");
+                    };
+                    if !candidates_record.iter().any(|c| c.0 == next_shape) {
+                        panic!("can that happen???");
+                    }
+                    let next_writers = next.writers_on(next_shape);
+                    println!(
+                        "next_shape: {next_shape}, next_def: {next_def}, next_writers: {:?}",
+                        next_writers
+                            .iter()
+                            .map(|i| next.pending[*i].shape)
+                            .collect::<Vec<_>>()
+                    );
+                    if next_writers.is_empty() {
+                        assert!(next_def);
+                        // branch is finished! record LUT entry
+                        println!("LEAF {next_d:?}");
+                        table.insert(next_d, next_shape);
+                        continue;
+                    }
+                    rank = next_r;
+                    decisions = next_d;
+                    writer = next_writers[0];
+                    println!(
+                        "recorded: {:?}, rank: {}, next_writer: {}",
+                        writers_record, rank, next.pending[writer].shape
+                    );
+                    if !writers_record[rank..].contains(&next.pending[writer].shape) {
+                        panic!("can that happen???");
+                    }
+                    // split on next writer
+                    s = next;
+                    continue 'next;
+                }
+                println!("{table:#?}");
+                break;
+            }
+            // for this candidate
+            // test all writers combination (eager ordered prunning)
+            // -> builds full LUT
+            // when fully resolved, test if candidate list changed
+            // if true split
+            // else merge?
+        } else if def {
+            println!("commit {shape}");
+            // INVARIANT: TODO prove later constant writes commute with live pending writes
+            s.base.apply(writes);
+            s.prune_dead_writes(writes);
+            work.push(s);
+        } else if can_be_deferred {
+            println!("defer {shape}");
+            let writes = writes.to_vec();
+            s.defer(shape, writes, None);
+            work.push(s);
+        } else {
+            // can't be deferred, split immediately
+            todo!("split")
+        }
+    }
+    cfg
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const PROBES: usize = 3;
+    const ENTRIES: usize = 1 << PROBES;
+
+    // single cell: shape index = bit index, higher index wins.
+    // entry j is shape ENTRIES-1-j (entry 0 wins over entry 1 ...), probes sit above them.
+    fn entry_shape(j: usize) -> usize {
+        ENTRIES - 1 - j
+    }
+    fn probe_shape(k: usize) -> usize {
+        ENTRIES + k
+    }
+    fn bit(shape: usize) -> W {
+        (1 as W) << shape
+    }
+
+    /// Probe k (V unknown) disarms itself and every entry whose index has a 0 at bit k.
+    /// Entries are armed and disarm themselves.
+    fn decoder() -> Ir {
+        let n = ENTRIES + PROBES;
+        let (mut t, mut v, mut input) = (0, 0, 0);
+        let mut secs = vec![Vec::new(); n];
+        let mut names = vec![String::new(); n];
+        for k in 0..PROBES {
+            let mut clear = bit(probe_shape(k));
+            for j in 0..ENTRIES {
+                if j >> k & 1 == 0 {
+                    clear |= bit(entry_shape(j));
+                }
+            }
+            secs[probe_shape(k)] = vec![Upd {
+                t_clr: clear,
+                ..Default::default()
+            }];
+            names[probe_shape(k)] = format!("P{k}");
+            t |= bit(probe_shape(k));
+            input |= bit(probe_shape(k));
+        }
+        for j in 0..ENTRIES {
+            secs[entry_shape(j)] = vec![Upd {
+                t_clr: bit(entry_shape(j)),
+                ..Default::default()
+            }];
+            names[entry_shape(j)] = format!("E{j}");
+            t |= bit(entry_shape(j));
+            v |= bit(entry_shape(j));
+        }
+        Ir {
+            n,
+            m: 1,
+            v: vec![v],
+            t: vec![t],
+            input: vec![input],
+            output: vec![0],
+            names,
+            secs,
+            dwarf: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn decoder_table_is_one_leaf_per_address() {
+        let ir = decoder();
+        let leaves = process(&ir, 10_000);
+        // assert_eq!(leaves.len(), ENTRIES);
+        // let mut seen = vec![false; ENTRIES];
+        // for leaf in &leaves {
+        //     let address = leaf
+        //         .decisions
+        //         .iter()
+        //         .filter(|d| d.fired)
+        //         .map(|d| 1 << (d.shape - ENTRIES))
+        //         .sum::<usize>();
+        //     assert_eq!(leaf.winner, Some(entry_shape(address)));
+        //     assert!(leaf.state.pending.is_empty());
+        //     assert!(!seen[address]);
+        //     seen[address] = true;
+        // }
+    }
+
+    #[test]
+    fn known_state_is_a_single_leaf_without_decisions() {
+        let mut ir = decoder();
+        ir.input = vec![0];
+        let leaves = process(&ir, 10_000);
+        // probes are T=1 V=0: never selected; E0 wins and disarms itself
+        // assert_eq!(leaves.len(), 1);
+        // assert!(leaves[0].decisions.is_empty());
+        // assert_eq!(leaves[0].winner, Some(entry_shape(0)));
+    }
 }
