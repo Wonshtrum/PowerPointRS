@@ -8,6 +8,10 @@ use powerpointrs::{
     Color,
 };
 
+extern "C" {
+    fn isatty(fd: i32) -> i32;
+}
+
 fn main() {
     let w = 3;
     let h = 3;
@@ -15,8 +19,11 @@ fn main() {
     //let presentation = MinimalPresentation::from(slide, (0., 2.));
     let slide = experiments::rule110(5, 5);
     let presentation = MinimalPresentation::from(slide, (0., 20.));
-    let ir = powerpointrs::runners::compiled::Ir::from_min(&presentation);
+    let mut ir = powerpointrs::runners::compiled::Ir::from_min(&presentation);
     powerpointrs::runners::compiled::footer(&presentation.names);
+    if unsafe { isatty(1) } != 1 {
+        ir.dwarf.clear();
+    }
     let _ = powerpointrs::runners::compiled::process(&ir, 10_000);
     powerpointrs::runners::compiled::footer(&presentation.names);
     return;
