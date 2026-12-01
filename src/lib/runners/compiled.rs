@@ -398,8 +398,7 @@ impl<'a> State<'a> {
     /// shapes that may be selected (possible W)
     #[inline]
     fn pw(&self, c: u32) -> W {
-        let c = c as usize;
-        self.p[c].p11
+        self.p[c as usize].p11
     }
     /// shapes that are surely W (definitely W)
     #[inline]
@@ -468,23 +467,29 @@ impl Pending {
     }
 
     fn prune_dead_writes(&mut self, overwrites: &Writes) {
-        self.then_writes.iter_mut().for_each(|(cu, u)| {
-            for (co, o) in overwrites {
-                if cu == co {
-                    let t_mask = o.t_clr | o.t_set;
-                    let v_mask = o.v_clr | o.v_set;
-                    u.t_clr &= !t_mask;
-                    u.t_set &= !t_mask;
-                    u.v_clr &= !v_mask;
-                    u.v_set &= !v_mask;
-                }
+        for (co, o) in overwrites {
+            let t_mask = o.t_clr | o.t_set;
+            let v_mask = o.v_clr | o.v_set;
+            if let Some(u) = self.then_writes.get_mut(co) {
+                u.t_clr &= !t_mask;
+                u.t_set &= !t_mask;
+                u.v_clr &= !v_mask;
+                u.v_set &= !v_mask;
             }
-        });
-        self.then_writes.retain(|_, u| !u.is_empty())
+            if let Some(u) = self.else_writes.get_mut(co) {
+                u.t_clr &= !t_mask;
+                u.t_set &= !t_mask;
+                u.v_clr &= !v_mask;
+                u.v_set &= !v_mask;
+            }
+        }
+        self.then_writes.retain(|_, u| !u.is_empty());
+        self.else_writes.retain(|_, u| !u.is_empty());
     }
 
     // TODO: are there operations on state that don't update writes and could desync this invariant?
-    fn extract_unconditional_writes(&mut self, state: &mut State) {
+    fn hoist_unconditional_writes(&mut self, state: &mut State) -> Writes {
+        let mut hoisted = BTreeMap::new();
         for (&c, e) in &mut self.else_writes {
             if let Some(t) = self.then_writes.get_mut(&c) {
                 if e.v_clr & t.v_clr | e.v_set & t.v_set | e.t_clr & t.t_clr | e.t_set & t.t_set
@@ -516,13 +521,8 @@ impl Pending {
                         t_set,
                     };
                     let old = p.clone();
+                    // INVARIANT: TODO prove p is not empty
                     *p = p.apply(&u);
-                    // TODO: what happen if p was empty:
-                    // - "then" and "else" were total and disagreed on both bits
-                    // - now they agree on at least one bit
-                    // - it's probably easier to enforce that if "then" is total, "else" cannot be
-                    //   total as well: we apply "else" on base (the default case) and keep "then"
-                    //   as override, that way we get back the invariant: base cannot be empty
                     assert_ne!(&old, p);
                     // println!(
                     //     "for: {c}\nthen: {:#?}\nelse: {:#?}\nu: {:#?}:\nbase: {:#?}",
@@ -531,11 +531,13 @@ impl Pending {
                     //     u.debug(c, dwarf),
                     //     p.debug(c, dwarf),
                     // );
+                    hoisted.insert(c, u);
                 }
             }
         }
         self.then_writes.retain(|_, u| !u.is_empty());
         self.else_writes.retain(|_, u| !u.is_empty());
+        hoisted
     }
 }
 
@@ -574,6 +576,29 @@ impl<'a> LazyState<'a> {
             .collect::<Vec<_>>()
     }
 
+    fn check_commutativity(&self, writes: &Writes) {
+        for (_, p) in &self.pending {
+            for (c, a) in p.then_writes.iter().chain(p.else_writes.iter()) {
+                if let Some(b) = writes.get(c) {
+                    let cf = a.t_set & b.t_clr
+                        | a.t_clr & b.t_set
+                        | a.v_set & b.v_clr
+                        | a.v_clr & b.v_set;
+                    let af = (a.t_set | a.t_clr, a.v_set | a.v_clr); // fields written, per field
+                    let bf = (b.t_set | b.t_clr, b.v_set | b.v_clr);
+                    let diff = cf & ((af.0 ^ bf.0) | (af.1 ^ bf.1)); // class (c): forbidden to coexist
+                    let same = cf & !diff; // class (b): view is fine, order still matters
+                    if cf != 0 {
+                        println!("a: {cf:064b}");
+                        println!("b: {same:064b}");
+                        println!("c: {diff:064b}");
+                        panic!("needs ordering");
+                    }
+                }
+            }
+        }
+    }
+
     fn defer_prepare(&self, shape: u32, writes: &mut Writes) {
         let (cell, bit) = shape_bit(shape);
         // INVARIANT: pending shape state is completely known when resolved
@@ -609,12 +634,12 @@ impl<'a> LazyState<'a> {
 
     fn defer_else(&mut self, shape: u32, mut writes: Writes, chain: u32) {
         self.defer_prepare(shape, &mut writes);
+        self.check_commutativity(&writes);
         let (cell, bit) = shape_bit(shape);
         let p = self
             .pending
             .get_mut(&chain)
             .expect("chain on existing shape");
-        // INVARIANT: pending shape state is completely known when resolved
         if let Some(u) = p.then_writes.get_mut(&cell) {
             // INVARIANT: a shape can only be else-chained if "then" deactivates it
             assert_eq!((u.t_clr | u.v_clr) & bit, bit)
@@ -622,10 +647,15 @@ impl<'a> LazyState<'a> {
             // INVARIANT: a shape can only be else-chained if "then" overwrites it
             unreachable!();
         }
+        // FIXME: merge is dangerous!
+        // It silently moves writes earlier than they appeared.
+        // Chains share the same trigger, not the same timing.
         merge(&mut p.else_writes, &writes);
-        p.extract_unconditional_writes(&mut self.base);
-        self.prune_dead_writers();
-        self.base.p[cell as usize].p11 &= !bit;
+        let hoisted = p.hoist_unconditional_writes(&mut self.base);
+        // INVARIANT: hoisted writes must commute with ealier pending ones, so we return them for pruning
+        self.prune_dead_writes(&hoisted);
+        // INVARIANT: we just proved "then" deactivates the shape, and defer_prepare proved it for
+        // "else". So in all branches this shape is guaranteed !p11. We leave it in the base.
     }
 
     fn defer(&mut self, shape: u32, mut writes: Writes, chain: Option<u32>) {
@@ -636,9 +666,23 @@ impl<'a> LazyState<'a> {
                 .pending
                 .get_mut(chain)
                 .expect("chain on existing shape");
+            // FIXME: merge is dangerous!
+            // It silently moves writes earlier than they appeared.
+            // Chains share the same trigger, not the same timing.
             merge(&mut p.then_writes, &writes);
-            p.extract_unconditional_writes(&mut self.base);
-            self.prune_dead_writers();
+            let hoisted = p.hoist_unconditional_writes(&mut self.base);
+            // INVARIANT: hoisted writes must commute with ealier pending ones, so we return them for pruning
+            self.prune_dead_writes(&hoisted);
+            // INVARIANT: defer_prepare proved the shape deactivates itself, and chain requires the
+            // shape to be deactived in "else". So both branches deactivate it, we do not need to
+            // clear p11 in base. In fact, it would be dangerous as it could be the only plane set.
+            // For example:
+            // A: {11,00}
+            // B: {11}
+            // C: {11}
+            // A -> {B=K0}
+            // B -> {C=K0}
+            // B is else-chained to A, C is then-chained to A through B
         } else {
             self.pending.insert(
                 shape,
@@ -647,8 +691,12 @@ impl<'a> LazyState<'a> {
                     else_writes: Writes::new(),
                 },
             );
+            // INVARIANT: shape must be p11 + another, otherwise it wouldn't be a deferred
+            // (definite p11 are commited, surely not p11 are skipped).
+            self.base.p[cell as usize].p11 &= !bit;
+            assert_eq!(self.base.any(cell), !0);
+            // note: here we basically lifted an input unknown into a pending deferred decision
         }
-        self.base.p[cell as usize].p11 &= !bit;
     }
 
     fn prune_dead_writes(&mut self, overwrites: &Writes) {
@@ -670,8 +718,13 @@ impl<'a> LazyState<'a> {
             .pending
             .remove(&index)
             .expect("deciding an existing shape");
-        // INVARIANT: TODO prove pending writes have the same effect now as when the shape was deferred
+        // INVARIANT: pending writes have the same effect now as when the shape was deferred, it was
+        // pruned each time a later writes was merged in base before it so it commutes, and the
+        // pruned parts are not observable
         s.base.apply(&writer.else_writes);
+        // INVARIANT: merged writes in base must commute with the pending ones that came before it
+        // FIXME: pending should have a time record, and only those earlier than index must be
+        // pruned
         s.prune_dead_writes(&writer.else_writes);
         s
     }
@@ -682,8 +735,13 @@ impl<'a> LazyState<'a> {
             .pending
             .remove(&index)
             .expect("deciding an existing shape");
-        // INVARIANT: TODO prove pending writes have the same effect now as when the shape was deferred
+        // INVARIANT: pending writes have the same effect now as when the shape was deferred, it was
+        // pruned each time a later writes was merged in base before it so it commutes, and the
+        // pruned parts are not observable
         s.base.apply(&writer.then_writes);
+        // INVARIANT: merged writes in base must commute with the pending ones that came before it
+        // FIXME: pending should have a time record, and only those earlier than index must be
+        // pruned
         s.prune_dead_writes(&writer.then_writes);
         s
     }
@@ -783,8 +841,7 @@ pub fn process(ir: &Ir, limit: usize) -> Vec<()> {
         //         .collect::<Vec<_>>()
         // );
         let Some((shape, def)) = view.first_candidate() else {
-            println!("halt!");
-            break;
+            todo!("halt!");
         };
         {
             print!("m11: ");
@@ -804,7 +861,7 @@ pub fn process(ir: &Ir, limit: usize) -> Vec<()> {
         println!("writers: {writers:?}");
 
         let writes = match ir.secs.get(&shape) {
-            None => panic!("reached a context free shape"),
+            None => todo!("halt!"),
             Some(writes) if writes.is_empty() => panic!("reached a multi-context shape"),
             Some(writes) => writes,
         };
@@ -826,22 +883,23 @@ pub fn process(ir: &Ir, limit: usize) -> Vec<()> {
             let chain = writers[0];
             let p = &s.pending.get(&chain).unwrap();
             let b = &s.base.p[cell as usize];
-            let (dw_then, dw_else) = match (p.then_writes.get(&cell), p.else_writes.get(&cell)) {
+            let (b_then, b_else) = match (p.then_writes.get(&cell), p.else_writes.get(&cell)) {
                 (None, None) => unreachable!("writer for a shape must affect it"),
-                (Some(t), None) => (b.apply(t).dw(), b.dw()),
-                (None, Some(e)) => (b.dw(), b.apply(e).dw()),
-                (Some(t), Some(e)) => (b.apply(t).dw(), b.apply(e).dw()),
+                (Some(t), None) => (b.apply(t), b.clone()),
+                (None, Some(e)) => (b.clone(), b.apply(e)),
+                (Some(t), Some(e)) => (b.apply(t), b.apply(e)),
             };
-            let (dw_then, dw_else) = (dw_then & bit != 0, dw_else & bit != 0);
+            let (dw_then, dw_else) = (b_then.dw() & bit != 0, b_else.dw() & bit != 0);
+            let (pw_then, pw_else) = (b_then.p11 & bit != 0, b_else.p11 & bit != 0);
             println!("chain {shape} on {chain}: {dw_else}/{dw_then}");
-            if dw_then && !dw_else {
+            if dw_then && !pw_else {
                 // if the shape is p11 only when writer is set, we can merge the 2 effects
                 s.defer(shape, writes.clone(), Some(chain));
                 work.push(s);
                 continue;
             }
-            if dw_else && !dw_then {
-                // if the shape is p11 only writer is unset, we merge it in the "else" branch
+            if dw_else && !pw_then {
+                // if the shape is p11 only when writer is unset, we merge it in the "else" branch
                 s.defer_else(shape, writes.clone(), chain);
                 work.push(s);
                 continue;
@@ -918,7 +976,10 @@ pub fn process(ir: &Ir, limit: usize) -> Vec<()> {
             // else merge?
         } else if def {
             println!("commit {shape}");
-            // INVARIANT: TODO prove later constant writes commute with live pending writes
+            // INVARIANT: applying those writes on base is valid if no earlier pending writes can
+            // overwrite them. Prune dead writes is not only an optimisation but correctness load
+            // bearing. After pruning, the current writes commute with all pending ones, so we can
+            // apply them before pending are decided.
             s.base.apply(writes);
             s.prune_dead_writes(writes);
             work.push(s);
