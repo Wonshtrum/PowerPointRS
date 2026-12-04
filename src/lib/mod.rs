@@ -146,37 +146,6 @@ macro_rules! shape {
     }};
 }
 
-// pub enum ShapeIterator {
-//     End,
-//     Single(ShapeState),
-//     Stack(Vec<(Vec<Shape>, usize)>),
-// }
-
-// impl Iterator for ShapeIterator {
-//     type Item = ShapeState;
-
-//     pub fn next(&mut self) -> Option<Self::Item> {
-//             let iter = std::mem::replace(self, ShapeIterator::End);
-//             match iter {
-//                 ShapeIterator::Single (state) => {*self = ShapeIterator::End; Some(state)},
-//                 ShapeIterator::Stack(mut stack) => {
-//                     match stack.last() {
-//                         None | Some((_, 0)) => {*self=ShapeIterator::End; None},
-//                         Some((shapes, i)) => {
-//                             // *self=ShapeIterator::Stack(stack);
-//                             match shapes[*i] {
-//                                 Shape::Shape { z, state } => todo!(),
-//                                 Shape::Group { z, shapes } => todo!(),
-//                             }
-//                         },
-//                     }
-//                 }
-//                 ShapeIterator::End => None,
-//             }
-
-//     }
-// }
-
 //=========================================================
 // Animation
 
@@ -395,6 +364,7 @@ impl Timeline {
 
 #[derive(Clone, Debug)]
 pub struct Slide {
+    /// list of shapes in any order as long as they are paired with their initial referer
     pub shapes: Vec<(usize, Shape)>,
     pub timeline: Timeline,
     pub width: f32,

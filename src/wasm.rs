@@ -1,15 +1,19 @@
 #![no_main]
 
-use powerpointrs::{console, experiments, runners::basic::Presentation, Color};
+use powerpointrs::{
+    console, experiments,
+    runners::{basic::PresentationRaw as Presentation, ClickResult, Runner},
+    Color,
+};
 
 #[no_mangle]
 pub extern "C" fn main() -> Box<Presentation> {
     powerpointrs::host::setup_panic();
     // let slide = experiments::test();
     // let slide = experiments::sort();
-    // let slide = experiments::rule110(60, 60);
-    let slide = experiments::life(20, 36);
-    Box::new(Presentation::from(slide))
+    // let slide = experiments::life(20, 36);
+    let slide = experiments::rule110(60, 60);
+    Box::new(Presentation::new(slide, 0., 0.).unwrap())
 }
 
 #[no_mangle]
@@ -24,7 +28,7 @@ pub extern "C" fn print(presentation: &Presentation, scale: f32) {
 #[no_mangle]
 pub extern "C" fn click(presentation: &mut Presentation, x: f32, y: f32, n: usize) {
     for _ in 0..n {
-        if presentation.click(x, y).is_err() {
+        if let ClickResult::Halt = presentation.click(x, y) {
             console!("nothing under!");
             return;
         }

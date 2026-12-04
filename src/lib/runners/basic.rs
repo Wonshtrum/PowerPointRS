@@ -1,8 +1,10 @@
 use std::{cmp::Reverse, fmt};
 
 use crate::{
-    filters::Filter, render::Canvas, Color, Context, Effect, Preset, Referer, Shape, ShapeState,
-    Slide, Timeline,
+    filters::Filter,
+    render::Canvas,
+    runners::{ClickResult, Runner, RunnerError},
+    Color, Context, Effect, Preset, Referer, Shape, ShapeState, Slide, Timeline,
 };
 
 #[derive(Clone, Copy)]
@@ -61,22 +63,88 @@ pub struct CacheData {
     pub end: usize,
 }
 
-pub struct Presentation {
+pub trait HitTest {
+    fn new(total_size: usize) -> Self;
+}
+
+pub struct Raw;
+impl HitTest for Raw {
+    fn new(_total_size: usize) -> Self {
+        Self
+    }
+}
+
+pub struct Cached;
+impl HitTest for Cached {
+    fn new(_total_size: usize) -> Self {
+        Self
+    }
+}
+
+pub struct Filtered {
+    pub filter: Filter,
+}
+impl HitTest for Filtered {
+    fn new(total_size: usize) -> Self {
+        Self {
+            filter: Filter::new(total_size),
+        }
+    }
+}
+
+pub struct Presentation<H: HitTest> {
     pub states_dyn: Vec<ShapeDynState>,
     pub states_const: Vec<ShapeConstState>,
     pub trigger_update: Vec<bool>,
     pub referers: Vec<Referer>,
     pub timeline: Timeline,
-    pub cache_hit: CacheHit,
-    pub cache_data: CacheData,
     pub width: f32,
     pub height: f32,
     pub iters: usize,
-    pub filter: Filter,
+    pub cache_hit: CacheHit,
+    pub cache_data: CacheData,
+    pub h: H,
+}
+pub type PresentationRaw = Presentation<Raw>;
+pub type PresentationCached = Presentation<Cached>;
+pub type PresentationFiltered = Presentation<Filtered>;
+
+impl<H: HitTest> fmt::Debug for Presentation<H> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_fmt(format_args!(
+            "cache_hit: {:?}\ncache_data: {:?}\n",
+            self.cache_hit, self.cache_data,
+        ))?;
+        for state_dyn in &self.states_dyn {
+            match state_dyn.visibility {
+                Visibility::Visible => f.write_str("|=====================")?,
+                Visibility::Hidden => f.write_str("|                     ")?,
+                Visibility::Unknown => f.write_str("|~~~~~~~~~~~~~~~~~~~~~")?,
+            }
+        }
+        f.write_str("|\n")?;
+        for state_dyn in &self.states_dyn {
+            f.write_fmt(format_args!(
+                "| {:04} {:04} {:04} {:04} ",
+                state_dyn.x, state_dyn.y, state_dyn.w, state_dyn.h
+            ))?;
+        }
+        f.write_str("|\n")?;
+        for referer in &self.referers {
+            match referer {
+                Referer::Shape(index) => f.write_fmt(format_args!("| Shape({index:08})     "))?,
+                Referer::Group(index, size) => {
+                    f.write_fmt(format_args!("| Group({index:08}, {size:02}) "))?
+                }
+            }
+        }
+        f.write_str("|\n")?;
+        Ok(())
+    }
 }
 
-impl From<Slide> for Presentation {
-    fn from(mut slide: Slide) -> Self {
+impl<H: HitTest> Presentation<H> {
+    fn common_new(mut slide: Slide) -> Result<Self, RunnerError> {
         slide.shapes.sort_by_key(|s| s.1.z());
         let total_size = slide.shapes.iter().map(|e| e.1.size()).sum();
         let mut refs = vec![Referer::Shape(0); slide.shapes.len()];
@@ -145,7 +213,7 @@ impl From<Slide> for Presentation {
         if !trigger_update.iter().any(|x| *x) {
             trigger_update.iter_mut().for_each(|x| *x = true);
         }
-        Presentation {
+        Ok(Self {
             timeline: Timeline {
                 prio: 0,
                 main_context,
@@ -168,47 +236,11 @@ impl From<Slide> for Presentation {
             width: slide.width,
             height: slide.height,
             iters: 0,
-            filter: Filter::new(total_size),
-        }
+            h: H::new(total_size),
+        })
     }
-}
 
-impl fmt::Debug for Presentation {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_fmt(format_args!(
-            "cache_hit: {:?}\ncache_data: {:?}\n",
-            self.cache_hit, self.cache_data,
-        ))?;
-        for state_dyn in &self.states_dyn {
-            match state_dyn.visibility {
-                Visibility::Visible => f.write_str("|=====================")?,
-                Visibility::Hidden => f.write_str("|                     ")?,
-                Visibility::Unknown => f.write_str("|~~~~~~~~~~~~~~~~~~~~~")?,
-            }
-        }
-        f.write_str("|\n")?;
-        for state_dyn in &self.states_dyn {
-            f.write_fmt(format_args!(
-                "| {:04} {:04} {:04} {:04} ",
-                state_dyn.x, state_dyn.y, state_dyn.w, state_dyn.h
-            ))?;
-        }
-        f.write_str("|\n")?;
-        for referer in &self.referers {
-            match referer {
-                Referer::Shape(index) => f.write_fmt(format_args!("| Shape({index:08})     "))?,
-                Referer::Group(index, size) => {
-                    f.write_fmt(format_args!("| Group({index:08}, {size:02}) "))?
-                }
-            }
-        }
-        f.write_str("|\n")?;
-        Ok(())
-    }
-}
-
-impl Presentation {
-    pub fn under(&mut self, x: f32, y: f32) -> Option<Referer> {
+    fn common_under(&mut self, x: f32, y: f32) -> Option<Referer> {
         for (index, state) in self.states_dyn.iter().enumerate().rev() {
             if state.is_visible() && state.contains(x, y) {
                 self.iters += self.states_dyn.len() - index;
@@ -219,7 +251,105 @@ impl Presentation {
         None
     }
 
-    pub fn under_cache(&mut self, x: f32, y: f32) -> Option<Referer> {
+    fn common_render(&self, scale: f32, background: Color) -> Canvas<Color> {
+        let width = (self.width * scale) as usize;
+        let height = (self.height * scale) as usize;
+        let mut canvas = Canvas::new(width, height, background);
+        for i in 0..self.states_dyn.len() {
+            let ShapeDynState {
+                x,
+                y,
+                w,
+                h,
+                visibility: visibiliy,
+            } = self.states_dyn[i];
+            if visibiliy.is_visible() {
+                let ShapeConstState { color, .. } = self.states_const[i];
+                let x = (x * scale + 0.5) as isize;
+                let y = (y * scale + 0.5) as isize;
+                let w = (w * scale + 0.5) as isize;
+                let h = (h * scale + 0.5) as isize;
+                canvas.fill_rect(x, y, w, h, color);
+            }
+        }
+        canvas
+    }
+}
+
+impl Runner for Presentation<Raw> {
+    type Under = Referer;
+
+    fn new(slide: Slide, _x: f32, _y: f32) -> Result<Self, RunnerError> {
+        Self::common_new(slide)
+    }
+
+    fn render(&self, scale: f32, background: Color) -> Canvas<Color> {
+        self.common_render(scale, background)
+    }
+
+    fn under(&mut self, x: f32, y: f32) -> Option<Referer> {
+        self.common_under(x, y)
+    }
+
+    fn click(&mut self, x: f32, y: f32) -> ClickResult {
+        self.cache_data.update = true;
+        self.cache_data.start = 0;
+        self.cache_data.end = self.states_dyn.len() - 1;
+
+        let (target, context) = match self.under(x, y) {
+            Some(referer) => {
+                let context = &mut self.timeline.contexts[referer.index()];
+                if context.animations.is_empty() {
+                    (None, &mut self.timeline.main_context)
+                } else {
+                    (Some(referer), context)
+                }
+            }
+            None => (None, &mut self.timeline.main_context),
+        };
+
+        let head = if context.head == context.animations.len() {
+            if target.is_none() {
+                return ClickResult::Halt;
+            }
+            0
+        } else {
+            context.head
+        };
+        context.head = context.animations.len();
+
+        let mut first = true;
+        for (head, animation) in context.animations.iter_mut().enumerate().skip(head) {
+            if !first && animation.click {
+                context.head = head;
+                break;
+            }
+            first = false;
+            let (start, end) = animation.target.bounds();
+            for i in start..end {
+                apply_effect(
+                    &mut animation.effect,
+                    &mut self.states_dyn[i],
+                    &self.states_const[i],
+                );
+            }
+        }
+        ClickResult::from(target.map(|t| self.trigger_update[t.index()]))
+    }
+}
+
+impl Runner for Presentation<Cached> {
+    type Under = Referer;
+
+    fn new(slide: Slide, _x: f32, _y: f32) -> Result<Self, RunnerError> {
+        Self::common_new(slide)
+    }
+
+    fn render(&self, scale: f32, background: Color) -> Canvas<Color> {
+        self.common_render(scale, background)
+    }
+
+    fn under(&mut self, x: f32, y: f32) -> Option<Referer> {
         let start_index = if self.cache_hit.x == x && self.cache_hit.y == y {
             self.cache_hit.index + 1
         } else {
@@ -237,17 +367,7 @@ impl Presentation {
         None
     }
 
-    pub fn under_filter(&mut self, x: f32, y: f32) -> Option<Referer> {
-        if self.cache_hit.x != x || self.cache_hit.y != y {
-            return self.under(x, y);
-        }
-        self.filter.last().map(|index| self.referers[index])
-    }
-
-    pub fn click(&mut self, x: f32, y: f32) -> Result<bool, ()> {
-        self.cache_data.update = true;
-        self.cache_data.start = 0;
-        self.cache_data.end = self.states_dyn.len() - 1;
+    fn click(&mut self, x: f32, y: f32) -> ClickResult {
         let (target, context) = match self.under(x, y) {
             Some(referer) => {
                 let context = &mut self.timeline.contexts[referer.index()];
@@ -259,62 +379,25 @@ impl Presentation {
             }
             None => (None, &mut self.timeline.main_context),
         };
-        let mut first = true;
+
         let head = if context.head == context.animations.len() {
             if target.is_none() {
-                return Err(());
+                return ClickResult::Halt;
             }
             0
         } else {
             context.head
         };
         context.head = context.animations.len();
-        for (head, animation) in context.animations.iter_mut().enumerate().skip(head) {
-            if !first && animation.click {
-                context.head = head;
-                break;
-            }
-            first = false;
-            let (start, end) = animation.target.bounds();
-            for i in start..end {
-                apply_effect(
-                    &mut animation.effect,
-                    &mut self.states_dyn[i],
-                    &self.states_const[i],
-                );
-            }
-        }
-        Ok(target.is_none_or(|s| self.trigger_update[s.index()]))
-    }
 
-    pub fn click_cache(&mut self, x: f32, y: f32) -> Result<(), ()> {
-        let (target, context) = match self.under_cache(x, y) {
-            Some(referer) => {
-                let context = &mut self.timeline.contexts[referer.index()];
-                if context.animations.is_empty() {
-                    (None, &mut self.timeline.main_context)
-                } else {
-                    (Some(referer), context)
-                }
-            }
-            None => (None, &mut self.timeline.main_context),
-        };
-        let mut first = true;
-        let head = if context.head == context.animations.len() {
-            if target.is_none() {
-                return Err(());
-            }
-            0
-        } else {
-            context.head
-        };
         let mut cache_index = self.cache_hit.index;
         let (mut cache_min, mut cache_max) = if self.cache_data.update {
             (self.cache_data.start, self.cache_data.end)
         } else {
             (self.states_dyn.len(), 0)
         };
-        context.head = context.animations.len();
+
+        let mut first = true;
         for (head, animation) in context.animations.iter_mut().enumerate().skip(head) {
             if !first && animation.click {
                 context.head = head;
@@ -346,11 +429,33 @@ impl Presentation {
         self.cache_data.start = cache_min;
         self.cache_data.end = cache_max;
         self.cache_data.update = true;
-        Ok(())
+
+        ClickResult::from(target.map(|t| self.trigger_update[t.index()]))
+    }
+}
+
+impl Runner for Presentation<Filtered> {
+    type Under = Referer;
+
+    fn new(slide: Slide, x: f32, y: f32) -> Result<Self, RunnerError> {
+        let mut p = Self::common_new(slide)?;
+        p.update_filter(x, y);
+        Ok(p)
     }
 
-    pub fn click_filter(&mut self, x: f32, y: f32) -> Result<(), ()> {
-        let (target, context) = match self.under_filter(x, y) {
+    fn render(&self, scale: f32, background: Color) -> Canvas<Color> {
+        self.common_render(scale, background)
+    }
+
+    fn under(&mut self, x: f32, y: f32) -> Option<Referer> {
+        if self.cache_hit.x != x || self.cache_hit.y != y {
+            return self.common_under(x, y);
+        }
+        self.h.filter.last().map(|index| self.referers[index])
+    }
+
+    fn click(&mut self, x: f32, y: f32) -> ClickResult {
+        let (target, context) = match self.under(x, y) {
             Some(referer) => {
                 let context = &mut self.timeline.contexts[referer.index()];
                 if context.animations.is_empty() {
@@ -361,21 +466,24 @@ impl Presentation {
             }
             None => (None, &mut self.timeline.main_context),
         };
-        let mut first = true;
+
         let head = if context.head == context.animations.len() {
             if target.is_none() {
-                return Err(());
+                return ClickResult::Halt;
             }
             0
         } else {
             context.head
         };
+        context.head = context.animations.len();
+
         let (mut cache_min, mut cache_max) = if self.cache_data.update {
             (self.cache_data.start, self.cache_data.end)
         } else {
             (self.states_dyn.len(), 0)
         };
-        context.head = context.animations.len();
+
+        let mut first = true;
         for (head, animation) in context.animations.iter_mut().enumerate().skip(head) {
             if !first && animation.click {
                 context.head = head;
@@ -391,9 +499,9 @@ impl Presentation {
                 );
                 let state = &self.states_dyn[i];
                 if obstructible && state.contains(self.cache_hit.x, self.cache_hit.y) {
-                    self.filter.set(i);
+                    self.h.filter.set(i);
                 } else {
-                    self.filter.unset(i);
+                    self.h.filter.unset(i);
                 }
                 if perceptible && i < cache_min {
                     cache_min = i;
@@ -406,43 +514,21 @@ impl Presentation {
         self.cache_data.start = cache_min;
         self.cache_data.end = cache_max;
         self.cache_data.update = true;
-        Ok(())
-    }
 
+        ClickResult::from(target.map(|t| self.trigger_update[t.index()]))
+    }
+}
+impl Presentation<Filtered> {
     pub fn update_filter(&mut self, x: f32, y: f32) {
         self.cache_hit.x = x;
         self.cache_hit.y = y;
         for (i, state) in self.states_dyn.iter().enumerate() {
             if state.is_visible() && state.contains(x, y) {
-                self.filter.set(i);
+                self.h.filter.set(i);
             } else {
-                self.filter.unset(i);
+                self.h.filter.unset(i);
             }
         }
-    }
-
-    pub fn render(&self, scale: f32, background: Color) -> Canvas<Color> {
-        let width = (self.width * scale) as usize;
-        let height = (self.height * scale) as usize;
-        let mut canvas = Canvas::new(width, height, background);
-        for i in 0..self.states_dyn.len() {
-            let ShapeDynState {
-                x,
-                y,
-                w,
-                h,
-                visibility: visibiliy,
-            } = self.states_dyn[i];
-            if visibiliy.is_visible() {
-                let ShapeConstState { color, .. } = self.states_const[i];
-                let x = (x * scale + 0.5) as isize;
-                let y = (y * scale + 0.5) as isize;
-                let w = (w * scale + 0.5) as isize;
-                let h = (h * scale + 0.5) as isize;
-                canvas.fill_rect(x, y, w, h, color);
-            }
-        }
-        canvas
     }
 }
 
@@ -471,7 +557,7 @@ pub fn apply_effect(
         }
         Effect::SlideOut { complete, .. } => {
             if !*complete {
-                unimplemented!("incomplete SlideOut");
+                todo!("incomplete SlideOut");
             }
             state_dyn.x = -state_const.x;
             state_dyn.y = -state_const.y;

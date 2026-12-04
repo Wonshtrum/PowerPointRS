@@ -3,6 +3,7 @@ use std::{collections::HashMap, fmt};
 use crate::{
     filters::{Cell, DoubleFilter, Filter, CELL_MASK, CELL_SHIFT},
     render::Canvas,
+    runners::{ClickResult, Runner, RunnerError},
     Color, Context, Effect, Shape, ShapeState, Slide,
 };
 
@@ -43,37 +44,57 @@ impl CellOp {
 }
 
 #[derive(Clone, Debug)]
-pub struct BasicAnimation {
-    cell: usize,
-    visibility: CellOp,
-    targeting: CellOp,
+pub struct MinAnimation {
+    pub cell: usize,
+    pub visibility: CellOp,
+    pub targeting: CellOp,
 }
 
 #[derive(Clone, Default, Debug)]
-pub struct BasicContext {
+pub struct MinContext {
     pub head: usize,
-    pub animations: Vec<Vec<BasicAnimation>>,
+    pub animations: Vec<Vec<MinAnimation>>,
 }
 
 #[derive(Clone, Default, Debug)]
-pub struct BasicTimeline {
-    pub main_context: BasicContext,
-    pub contexts: Vec<BasicContext>,
+pub struct MinTimeline {
+    pub main_context: MinContext,
+    pub contexts: Vec<MinContext>,
 }
 
 pub struct Presentation {
-    pub states_dyn: DoubleFilter,
     pub states_const: Vec<ShapeConstState>,
+    pub states_dyn: DoubleFilter,
     pub trigger_update: Filter,
-    pub timeline: BasicTimeline,
+    pub timeline: MinTimeline,
     pub target: (f32, f32),
     pub width: f32,
     pub height: f32,
     pub iters: usize,
 }
 
-impl Presentation {
-    pub fn from(mut slide: Slide, target: (f32, f32)) -> Self {
+impl fmt::Debug for Presentation {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        for state_const in &self.states_const {
+            f.write_fmt(format_args!(
+                "| {:04} {:04} {:04} {:04} ",
+                state_const.x, state_const.y, state_const.w, state_const.h
+            ))?;
+        }
+        for i in 0..self.states_const.len() {
+            let (visible, targeted) = self.states_dyn.get(i);
+            f.write_fmt(format_args!("| {visible:05} {targeted:05}         ",))?;
+        }
+        f.write_str("|\n")?;
+        Ok(())
+    }
+}
+
+impl Runner for Presentation {
+    type Under = usize;
+
+    fn new(mut slide: Slide, x: f32, y: f32) -> Result<Self, RunnerError> {
+        let target = (x, y);
         slide.shapes.sort_by_key(|s| s.1.z());
         let total_size = slide.shapes.iter().map(|e| e.1.size()).sum();
         let mut refs = vec![0; slide.shapes.len()];
@@ -99,7 +120,7 @@ impl Presentation {
                         hide: name.contains("HIDE"),
                     });
                 }
-                Shape::Group { .. } => unimplemented!("groups"),
+                Shape::Group { .. } => return Err("unsupported: groups"),
             };
         }
 
@@ -119,8 +140,8 @@ impl Presentation {
             &mut shapes_dyn,
             &mut shapes_const,
             target,
-        );
-        let mut contexts = vec![BasicContext::default(); total_size];
+        )?;
+        let mut contexts = vec![MinContext::default(); total_size];
         let mut sorted_contexts = slide
             .timeline
             .contexts
@@ -136,7 +157,7 @@ impl Presentation {
                 &mut shapes_dyn,
                 &mut shapes_const,
                 target,
-            );
+            )?;
         }
         let len_basic = contexts
             .iter()
@@ -145,8 +166,8 @@ impl Presentation {
             .sum::<usize>();
         println!("{len_full} {len_basic}");
 
-        Presentation {
-            timeline: BasicTimeline {
+        Ok(Presentation {
+            timeline: MinTimeline {
                 main_context,
                 contexts,
             },
@@ -157,40 +178,10 @@ impl Presentation {
             height: slide.height,
             iters: 0,
             target,
-        }
+        })
     }
-}
 
-impl fmt::Debug for Presentation {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        for state_const in &self.states_const {
-            f.write_fmt(format_args!(
-                "| {:04} {:04} {:04} {:04} ",
-                state_const.x, state_const.y, state_const.w, state_const.h
-            ))?;
-        }
-        for i in 0..self.states_const.len() {
-            let (visible, targeted) = self.states_dyn.get(i);
-            f.write_fmt(format_args!("| {visible:05} {targeted:05}         ",))?;
-        }
-        f.write_str("|\n")?;
-        Ok(())
-    }
-}
-
-impl Presentation {
-    pub fn stats(&self) -> (usize, usize, usize) {
-        let mut nt = 0;
-        let mut nv = 0;
-        let mut nw = 0;
-        for (t, v) in &self.states_dyn.cells {
-            nt += t.count_ones() as usize;
-            nv += v.count_ones() as usize;
-            nw += (t & v).count_ones() as usize;
-        }
-        (nt, nv, nw)
-    }
-    pub fn under(&mut self, x: f32, y: f32) -> Option<usize> {
+    fn under(&mut self, x: f32, y: f32) -> Option<usize> {
         if self.target == (x, y) {
             return self.states_dyn.last();
         } else {
@@ -214,7 +205,7 @@ impl Presentation {
         None
     }
 
-    pub fn click(&mut self, x: f32, y: f32) -> Result<bool, ()> {
+    fn click(&mut self, x: f32, y: f32) -> ClickResult {
         let (target, context) = match self.under(x, y) {
             Some(referer) => {
                 let context = &mut self.timeline.contexts[referer];
@@ -228,7 +219,7 @@ impl Presentation {
         };
         context.head = if context.head == context.animations.len() {
             if target.is_none() {
-                return Err(());
+                return ClickResult::Halt;
             }
             1
         } else {
@@ -241,10 +232,10 @@ impl Presentation {
             cell.1 |= animation.targeting.set;
             cell.1 &= !animation.targeting.unset;
         }
-        Ok(target.is_none_or(|s| self.trigger_update.get(s)))
+        ClickResult::from(target.map(|t| self.trigger_update.get(t)))
     }
 
-    pub fn render(&self, scale: f32, background: Color) -> Canvas<Color> {
+    fn render(&self, scale: f32, background: Color) -> Canvas<Color> {
         let width = (self.width * scale) as usize;
         let height = (self.height * scale) as usize;
         let mut canvas = Canvas::new(width, height, background);
@@ -281,7 +272,7 @@ pub fn init_context(
     shapes_dyn: &mut DoubleFilter,
     shapes_const: &mut [ShapeConstState],
     target_xy: (f32, f32),
-) -> BasicContext {
+) -> Result<MinContext, RunnerError> {
     let mut animations = vec![];
     let mut cells = HashMap::new();
     for animation in context.animations.iter_mut() {
@@ -294,7 +285,7 @@ pub fn init_context(
         let target = refs[old_index];
         let index = target >> CELL_SHIFT;
         let sub_index = 1 << (target & CELL_MASK);
-        let effect = cells.entry(index).or_insert(BasicAnimation {
+        let effect = cells.entry(index).or_insert(MinAnimation {
             cell: index,
             visibility: CellOp::default(),
             targeting: CellOp::default(),
@@ -317,7 +308,7 @@ pub fn init_context(
             }
             Effect::SlideOut { complete, .. } => {
                 if !*complete {
-                    unimplemented!("incomplete slideout");
+                    return Err("unsupported: incomplete slideout");
                 }
                 effect.visibility.unset(sub_index);
                 effect.targeting.unset(sub_index);
@@ -342,8 +333,8 @@ pub fn init_context(
     }
     let sequence = cells.into_values().collect::<Vec<_>>();
     animations.push(sequence);
-    BasicContext {
+    Ok(MinContext {
         head: 0,
         animations,
-    }
+    })
 }

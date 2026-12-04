@@ -3,7 +3,9 @@ use std::time::Instant;
 use powerpointrs::{
     experiments,
     runners::{
-        basic::Presentation as BasicPresentation, minimal::Presentation as MinimalPresentation,
+        basic::{PresentationCached, PresentationFiltered, PresentationRaw},
+        minimal::Presentation as PresentationMinimal,
+        Runner,
     },
     Color,
 };
@@ -11,7 +13,7 @@ use powerpointrs::{
 fn main() {
     let slide = experiments::rule110(60, 60);
     let width = slide.width;
-    let mut presentation = MinimalPresentation::from(slide, (0., 20.));
+    let mut presentation = PresentationMinimal::new(slide, 0., 20.).unwrap();
     // let mut presentation = BasicPresentation::from(slide);
 
     let clicks = [
