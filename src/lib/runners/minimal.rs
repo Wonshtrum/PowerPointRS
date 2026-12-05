@@ -164,7 +164,6 @@ impl Runner for Presentation {
             .chain([&main_context])
             .map(|c| c.animations.iter().map(|s| s.len()).sum::<usize>())
             .sum::<usize>();
-        println!("{len_full} {len_basic}");
 
         Ok(Presentation {
             timeline: MinTimeline {
@@ -183,7 +182,9 @@ impl Runner for Presentation {
 
     fn under(&mut self, x: f32, y: f32) -> Option<usize> {
         if self.target == (x, y) {
-            return self.states_dyn.last();
+            let i = self.states_dyn.last();
+            self.iters += (self.states_const.len() - i.unwrap_or(0)) >> CELL_SHIFT;
+            return i;
         } else {
             for i in (0..self.states_const.len()).rev() {
                 let (visible, targeted) = self.states_dyn.get(i);
@@ -262,6 +263,10 @@ impl Runner for Presentation {
             }
         }
         canvas
+    }
+
+    fn iters(&self) -> usize {
+        self.iters
     }
 }
 

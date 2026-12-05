@@ -13,7 +13,7 @@ pub extern "C" fn main() -> Box<Presentation> {
     // let slide = experiments::sort();
     // let slide = experiments::life(20, 36);
     let slide = experiments::rule110(60, 60);
-    Box::new(Presentation::new(slide, 0., 0.).unwrap())
+    Presentation::new(slide, 0., 0.).unwrap()
 }
 
 #[no_mangle]

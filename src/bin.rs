@@ -1,8 +1,11 @@
 use std::time::Instant;
 
+mod bench;
+
 use powerpointrs::{
     experiments,
     runners::{
+        self,
         basic::{PresentationCached, PresentationFiltered, PresentationRaw},
         minimal::Presentation as PresentationMinimal,
         Runner,
@@ -11,6 +14,10 @@ use powerpointrs::{
 };
 
 fn main() {
+    let reports = bench::bench(&runners::all(), &bench::scenarios());
+    bench::print(&reports);
+    return;
+
     let slide = experiments::rule110(60, 60);
     let width = slide.width;
     let mut presentation = PresentationMinimal::new(slide, 0., 20.).unwrap();

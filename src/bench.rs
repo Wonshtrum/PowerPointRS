@@ -1,0 +1,180 @@
+use std::time::{Duration, Instant};
+
+use powerpointrs::{
+    experiments,
+    runners::{self, Builder, ClickResult, DynRunner},
+    Color, Slide,
+};
+
+#[derive(Clone, Debug)]
+pub struct Script {
+    pub target: (f32, f32),
+    pub setup: Vec<(f32, f32)>,
+    pub steps: usize,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct RunStats {
+    pub setup_time: Duration,
+    pub run_time: Duration,
+    pub clicks: usize,
+    pub updates: usize,
+    pub halted_at: Option<usize>,
+    pub iters: usize,
+}
+
+pub fn run<R: DynRunner + ?Sized>(runner: &mut R, script: &Script) -> RunStats {
+    let mut stats = RunStats::default();
+    let start = Instant::now();
+    for &(x, y) in &script.setup {
+        if let ClickResult::Halt = runner.click(x, y) {
+            stats.halted_at = Some(stats.clicks);
+            break;
+        }
+        stats.clicks += 1;
+    }
+    let (x, y) = script.target;
+    let iters0 = runner.iters();
+    stats.setup_time = start.elapsed();
+    if stats.halted_at.is_none() {
+        let start = Instant::now();
+        for _ in 0..script.steps {
+            match runner.click(x, y) {
+                ClickResult::Continue => {}
+                ClickResult::Update => stats.updates += 1,
+                ClickResult::Halt => {
+                    stats.halted_at = Some(stats.clicks);
+                    break;
+                }
+            }
+            stats.clicks += 1;
+        }
+        stats.run_time = start.elapsed();
+    }
+    stats.iters = runner.iters() - iters0;
+    stats
+}
+
+pub struct Scenario {
+    pub name: String,
+    pub slide: Slide,
+    pub script: Script,
+}
+
+pub fn rule110(rows: usize, cols: usize) -> Scenario {
+    let slide = experiments::rule110(rows, cols);
+    let width = slide.width;
+    let mut setup = vec![
+        (15., 15.), // trigger main
+        // set rule 110 (0b01101110)
+        (22., 4.),
+        (26., 4.),
+        (34., 4.),
+        (38., 4.),
+        (42., 4.),
+        // set initial state
+        (width, 10.),
+    ];
+    setup.shrink_to_fit();
+    Scenario {
+        name: format!("rule110 {rows}x{cols}"),
+        slide,
+        script: Script {
+            target: (0., 20.),
+            setup,
+            // same ratio as the original bin (26500 clicks for 60x60)
+            steps: rows * cols * 26500 / 3600,
+        },
+    }
+}
+
+pub fn scenarios() -> Vec<Scenario> {
+    vec![rule110(20, 20), rule110(40, 40), rule110(60, 60)]
+}
+
+#[derive(Debug)]
+pub struct Report {
+    pub scenario: String,
+    pub runner: &'static str,
+    pub build_time: Duration,
+    pub stats: RunStats,
+    pub checksum: u64,
+    pub matches_reference: Option<bool>,
+}
+
+fn checksum(runner: &dyn DynRunner) -> u64 {
+    // FNV-1a over the final frame
+    let canvas = runner.render(1., Color::WHITE);
+    let mut h = 0xcbf29ce484222325u64;
+    for p in &canvas.pixels {
+        for b in [p.r, p.g, p.b] {
+            h = (h ^ b as u64).wrapping_mul(0x100000001b3);
+        }
+    }
+    h
+}
+
+/// Every runner x every scenario. The first runner is the reference for the correctness column.
+pub fn bench(runners: &[(&'static str, Builder)], scenarios: &[Scenario]) -> Vec<Report> {
+    let mut reports = Vec::new();
+    for scenario in scenarios {
+        let mut reference = None;
+        for (name, build) in runners {
+            let slide = scenario.slide.clone();
+            let start = Instant::now();
+            let mut runner = build(slide, scenario.script.target).unwrap();
+            let build_time = start.elapsed();
+            let stats = run(&mut *runner, &scenario.script);
+            let checksum = checksum(&*runner);
+            let matches_reference = reference.map(|r| r == checksum);
+            reference.get_or_insert(checksum);
+            reports.push(Report {
+                scenario: scenario.name.clone(),
+                runner: name,
+                build_time,
+                stats,
+                checksum,
+                matches_reference,
+            });
+        }
+    }
+    reports
+}
+
+pub fn print(reports: &[Report]) {
+    println!(
+        "{:<16} {:<15} {:>9} {:>10} {:>10} {:>11} {:>9} {:>10} {:>10}  {}",
+        "scenario",
+        "runner",
+        "build ms",
+        "setup µs",
+        "run ms",
+        "ns/click",
+        "updates",
+        "clicks",
+        "hit-tests",
+        "check"
+    );
+    for r in reports {
+        let s = &r.stats;
+        let per_click = s.run_time.as_nanos() as f64 / s.clicks.max(1) as f64;
+        let check = match r.matches_reference {
+            None => format!("ref {:08x}", r.checksum as u32),
+            Some(true) => "ok".to_string(),
+            Some(false) => "MISMATCH".to_string(),
+        };
+        println!(
+            "{:<16} {:<15} {:>9.2} {:>10.0} {:>10.2} {:>11.0} {:>9} {:>10} {:>10}  {}",
+            r.scenario,
+            r.runner,
+            r.build_time.as_secs_f64() * 1e3,
+            s.setup_time.as_secs_f64() * 1e6,
+            s.run_time.as_secs_f64() * 1e3,
+            per_click,
+            s.updates,
+            s.clicks,
+            s.iters,
+            check
+        );
+    }
+}

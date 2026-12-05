@@ -1,7 +1,7 @@
 use std::{cmp::Reverse, fmt};
 
 use crate::{
-    filters::Filter,
+    filters::{Filter, CELL_SHIFT},
     render::Canvas,
     runners::{ClickResult, Runner, RunnerError},
     Color, Context, Effect, Preset, Referer, Shape, ShapeState, Slide, Timeline,
@@ -243,11 +243,11 @@ impl<H: HitTest> Presentation<H> {
     fn common_under(&mut self, x: f32, y: f32) -> Option<Referer> {
         for (index, state) in self.states_dyn.iter().enumerate().rev() {
             if state.is_visible() && state.contains(x, y) {
-                self.iters += self.states_dyn.len() - index;
+                self.iters += self.states_const.len() - index;
                 return Some(self.referers[index]);
             }
         }
-        self.iters += self.states_dyn.len();
+        self.iters += self.states_const.len();
         None
     }
 
@@ -289,6 +289,10 @@ impl Runner for Presentation<Raw> {
 
     fn under(&mut self, x: f32, y: f32) -> Option<Referer> {
         self.common_under(x, y)
+    }
+
+    fn iters(&self) -> usize {
+        self.iters
     }
 
     fn click(&mut self, x: f32, y: f32) -> ClickResult {
@@ -347,6 +351,10 @@ impl Runner for Presentation<Cached> {
 
     fn render(&self, scale: f32, background: Color) -> Canvas<Color> {
         self.common_render(scale, background)
+    }
+
+    fn iters(&self) -> usize {
+        self.iters
     }
 
     fn under(&mut self, x: f32, y: f32) -> Option<Referer> {
@@ -447,11 +455,17 @@ impl Runner for Presentation<Filtered> {
         self.common_render(scale, background)
     }
 
+    fn iters(&self) -> usize {
+        self.iters
+    }
+
     fn under(&mut self, x: f32, y: f32) -> Option<Referer> {
         if self.cache_hit.x != x || self.cache_hit.y != y {
             return self.common_under(x, y);
         }
-        self.h.filter.last().map(|index| self.referers[index])
+        let i = self.h.filter.last();
+        self.iters += (self.states_const.len() - i.unwrap_or(0)) >> CELL_SHIFT;
+        i.map(|index| self.referers[index])
     }
 
     fn click(&mut self, x: f32, y: f32) -> ClickResult {
