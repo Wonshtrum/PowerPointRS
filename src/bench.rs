@@ -2,6 +2,7 @@ use std::time::{Duration, Instant};
 
 use powerpointrs::{
     experiments,
+    render::Canvas,
     runners::{self, Builder, ClickResult, DynRunner},
     Color, Slide,
 };
@@ -89,7 +90,12 @@ pub fn rule110(rows: usize, cols: usize) -> Scenario {
 }
 
 pub fn scenarios() -> Vec<Scenario> {
-    vec![rule110(20, 20), rule110(40, 40), rule110(60, 60)]
+    vec![
+        rule110(20, 20),
+        rule110(40, 40),
+        rule110(60, 60),
+        rule110(120, 120),
+    ]
 }
 
 #[derive(Debug)]
@@ -98,11 +104,12 @@ pub struct Report {
     pub runner: &'static str,
     pub build_time: Duration,
     pub stats: RunStats,
+    pub speedup: f64,
     pub checksum: u64,
     pub matches_reference: Option<bool>,
 }
 
-fn checksum(runner: &dyn DynRunner) -> u64 {
+fn checksum(runner: &dyn DynRunner) -> (Canvas, u64) {
     // FNV-1a over the final frame
     let canvas = runner.render(1., Color::WHITE);
     let mut h = 0xcbf29ce484222325u64;
@@ -111,7 +118,7 @@ fn checksum(runner: &dyn DynRunner) -> u64 {
             h = (h ^ b as u64).wrapping_mul(0x100000001b3);
         }
     }
-    h
+    (canvas, h)
 }
 
 /// Every runner x every scenario. The first runner is the reference for the correctness column.
@@ -120,22 +127,33 @@ pub fn bench(runners: &[(&'static str, Builder)], scenarios: &[Scenario]) -> Vec
     for scenario in scenarios {
         let mut reference = None;
         for (name, build) in runners {
+            print!("Running {} with {name}... ", scenario.name);
+            _ = std::io::Write::flush(&mut std::io::stdout());
             let slide = scenario.slide.clone();
             let start = Instant::now();
             let mut runner = build(slide, scenario.script.target).unwrap();
             let build_time = start.elapsed();
             let stats = run(&mut *runner, &scenario.script);
-            let checksum = checksum(&*runner);
-            let matches_reference = reference.map(|r| r == checksum);
-            reference.get_or_insert(checksum);
+            let (canvas, checksum) = checksum(&*runner);
+            let run_time = stats.run_time.as_secs_f64();
+            let matches_reference = reference.map(|(r, _)| r == checksum);
+            let speedup = reference.map_or(1., |(_, r)| r / run_time);
+            reference.get_or_insert((checksum, run_time));
             reports.push(Report {
                 scenario: scenario.name.clone(),
                 runner: name,
                 build_time,
                 stats,
+                speedup,
                 checksum,
                 matches_reference,
             });
+            match matches_reference {
+                Some(false) => {
+                    println!("diff!\n{canvas}");
+                }
+                _ => println!("ok"),
+            }
         }
     }
     reports
@@ -143,13 +161,14 @@ pub fn bench(runners: &[(&'static str, Builder)], scenarios: &[Scenario]) -> Vec
 
 pub fn print(reports: &[Report]) {
     println!(
-        "{:<16} {:<15} {:>9} {:>10} {:>10} {:>11} {:>9} {:>10} {:>10}  {}",
+        "{:<16} {:<15} {:>9} {:>10} {:>10} {:>11} {:>9} {:>9} {:>10} {:>10}  {}",
         "scenario",
         "runner",
         "build ms",
         "setup µs",
         "run ms",
         "ns/click",
+        "speedup",
         "updates",
         "clicks",
         "hit-tests",
@@ -164,13 +183,14 @@ pub fn print(reports: &[Report]) {
             Some(false) => "MISMATCH".to_string(),
         };
         println!(
-            "{:<16} {:<15} {:>9.2} {:>10.0} {:>10.2} {:>11.0} {:>9} {:>10} {:>10}  {}",
+            "{:<16} {:<15} {:>9.2} {:>10.0} {:>10.2} {:>11.0} {:>8.2}x {:>9} {:>10} {:>10}  {}",
             r.scenario,
             r.runner,
             r.build_time.as_secs_f64() * 1e3,
             s.setup_time.as_secs_f64() * 1e6,
             s.run_time.as_secs_f64() * 1e3,
             per_click,
+            r.speedup,
             s.updates,
             s.clicks,
             s.iters,

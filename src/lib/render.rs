@@ -2,7 +2,7 @@ use std::fmt;
 
 use crate::Color;
 
-pub struct Canvas<Pixel> {
+pub struct Canvas<Pixel = Color> {
     pub width: usize,
     pub height: usize,
     pub pixels: Vec<Pixel>,

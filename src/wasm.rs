@@ -11,9 +11,10 @@ pub extern "C" fn main() -> Box<Presentation> {
     powerpointrs::host::setup_panic();
     // let slide = experiments::test();
     // let slide = experiments::sort();
-    // let slide = experiments::life(20, 36);
-    let slide = experiments::rule110(60, 60);
-    Presentation::new(slide, 0., 0.).unwrap()
+    let slide = experiments::life(20, 36);
+    // let slide = experiments::rule110(60, 60);
+    // let slide = experiments::wireworld(20, 40);
+    Box::new(Presentation::new(slide, 0., 0.).unwrap())
 }
 
 #[no_mangle]
@@ -28,29 +29,36 @@ pub extern "C" fn print(presentation: &Presentation, scale: f32) {
 #[no_mangle]
 pub extern "C" fn click(presentation: &mut Presentation, x: f32, y: f32, n: usize) {
     for _ in 0..n {
-        if let ClickResult::Halt = presentation.click(x, y) {
-            console!("nothing under!");
-            return;
+        match presentation.click(x, y) {
+            ClickResult::Continue => {}
+            ClickResult::Update => return,
+            ClickResult::Halt => {
+                console!("nothing under!");
+                return;
+            }
         }
     }
 }
 
 const DYNAMIC: usize = 0;
 const CONSTANT: usize = 1;
+const TEXT: usize = 2;
 
 #[no_mangle]
-pub extern "C" fn get_vbo_ptr(presentation: &mut Presentation, index: usize) -> *mut u8 {
+pub extern "C" fn get_data_ptr(presentation: &mut Presentation, index: usize) -> *mut u8 {
     match index {
         DYNAMIC => presentation.states_dyn.as_mut_ptr() as _,
         CONSTANT => presentation.states_const.as_mut_ptr() as _,
+        TEXT => presentation.text_data.as_mut_ptr(),
         _ => 0 as _,
     }
 }
 #[no_mangle]
-pub extern "C" fn get_vbo_size(presentation: &mut Presentation, index: usize) -> usize {
+pub extern "C" fn get_data_size(presentation: &mut Presentation, index: usize) -> usize {
     match index {
         DYNAMIC => presentation.states_dyn.len(),
         CONSTANT => presentation.states_const.len(),
+        TEXT => presentation.text_data.len(),
         _ => 0,
     }
 }

@@ -73,8 +73,8 @@ pub fn rule110(rows: usize, cols: usize) -> Slide {
     }
     let mut controlers = vec![];
     for i in 0..N_M {
-        let s0 = shape!(@s,(N_GROUP+i+1) as f32*(W+1.), 0., W, W, z=(-1-(N_M as isize)), c=(200, 200, 200));
-        let s1 = shape!(@s,(N_GROUP+i+1) as f32*(W+1.), 0., W, W, z=(-1-(N_M as isize)), c=(200, 0, 0));
+        let s0 = shape!(@s,(N_GROUP+i+1) as f32*(W+1.), 0., W, W, z=(-1-(N_M as isize)), c=(200, 200, 200), t=" 0");
+        let s1 = shape!(@s,(N_GROUP+i+1) as f32*(W+1.), 0., W, W, z=(-1-(N_M as isize)), c=(200, 0, 0), t=" 1");
         let s2 = shape!(@s,(N_GROUP+i+1) as f32*(W+1.), W, W, W);
         controlers.push(s0);
         controlers.push(s1);

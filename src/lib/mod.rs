@@ -77,6 +77,7 @@ pub enum Shape {
     Shape {
         z: Z,
         name: &'static str,
+        text: String,
         state: ShapeState,
     },
     Group {
@@ -89,6 +90,7 @@ impl Shape {
         Shape::Shape {
             z,
             name,
+            text: String::new(),
             state: ShapeState { x, y, w, h, color },
         }
     }
@@ -124,7 +126,7 @@ macro_rules! shape {
     (@$s:expr, $($t:tt)*) => {
         $s.add(shape!{ $($t)* })
     };
-    ($x:expr, $y:expr, $w:expr, $h:expr $(,Z=$Z:expr)? $(,z=($($z:expr),*))? $(,c=$c:expr)? $(,n=$n:expr)? $(,)?) => {{
+    ($x:expr, $y:expr, $w:expr, $h:expr $(,Z=$Z:expr)? $(,z=($($z:expr),*))? $(,c=$c:expr)? $(,n=$n:expr)? $(,t=$t:expr)? $(,)?) => {{
            let _z = $crate::Z(0,0,0);
         $( let _z = $Z; )?
         $( let _z = $crate::z!($($z),*); )?
@@ -132,9 +134,12 @@ macro_rules! shape {
         $( let _c = $c.into(); )?
            let _n = "";
         $( let _n = $n; )?
+           let _t = String::new();
+        $( let _t = $t.to_string(); )?
         $crate::Shape::Shape {
             z: _z,
             name: _n,
+            text: _t,
             state: $crate::ShapeState {
                 x: $x as f32,
                 y: $y as f32,
@@ -168,6 +173,7 @@ impl Referer {
             Referer::Group(index, _) => *index,
         }
     }
+
     pub fn size(&self) -> usize {
         match self {
             Referer::Shape(_) => 1,
@@ -181,6 +187,7 @@ impl Referer {
             Referer::Group(index, size) => (*index, *size),
         }
     }
+
     pub fn bounds(&self) -> (usize, usize) {
         match self {
             Referer::Shape(index) => (*index, *index + 1),
@@ -380,11 +387,13 @@ impl Slide {
             height,
         }
     }
+
     pub fn add(&mut self, shape: Shape) -> Referer {
         let id = self.shapes.len();
         self.shapes.push((id, shape));
         Referer::Shape(id)
     }
+
     pub fn tl_add(&mut self, target: Referer, effect: Effect, click: bool, on: Option<Referer>) {
         self.timeline.add(target, effect, click, on)
     }

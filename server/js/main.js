@@ -20,6 +20,7 @@ let memory;
 let vb_ptr_size_dyn;
 let vb_data_dyn;
 let vb_data_const;
+let text_data;
 let presentation;
 let subdata_ptr;
 let subdata_slice;
@@ -27,35 +28,16 @@ let instances;
 
 const DYNAMIC = 0;
 const CONSTANT = 1;
+const TEXT = 2;
 const FLOAT_SIZE = 4;
 
 let WIDTH = 120;
 let HEIGHT = 90;
-const SCALE = 16;
-let canvas = document.getElementById("canvas");
-let gl = canvas.getContext("webgl2", { premultipliedAlpha: false });
-let vbo_dyn;
+const SCALE = 8;
 
-async function multi_fetch(urls) {
-    if (urls.length === 0) {
-        return new Error("All fetch sources failed");
-    }
-    let [url, ...others] = urls;
-    return await fetch(url)
-        .then(r => {
-            if (r.ok) {
-                console.log(url, "succeeded");
-                return r.arrayBuffer();
-            } else {
-                console.log(url, "failed");
-                return multi_fetch(others);
-            }
-        })
-        .catch(e => {
-            console.log(url, "failed");
-            return multi_fetch(others);
-        });
-}
+
+//=========================================================
+// wasm
 
 async function init() {
     const wasmBuf = await fs_fetch(
@@ -81,8 +63,9 @@ async function init() {
     let end = Date.now();
     console.log(presentation, (end - start) / 1000);
 
-    vb_data_dyn = get_vbo(DYNAMIC);
-    vb_data_const = get_vbo(CONSTANT);
+    vb_data_dyn = get_data(DYNAMIC);
+    vb_data_const = get_data(CONSTANT);
+    text_data = get_data(TEXT);
 
     subdata_ptr = wasm.instance.exports.get_subdata_slice(presentation);
     subdata_slice = get_memory_u32(subdata_ptr, 3);
@@ -90,23 +73,42 @@ async function init() {
 
     WIDTH = wasm.instance.exports.get_width(presentation);
     HEIGHT = wasm.instance.exports.get_height(presentation);
+
     init_gl();
+    init_input();
     tick();
 }
 
-function get_vbo(index) {
-    let ptr = wasm.instance.exports.get_vbo_ptr(presentation, index);
-    let size = wasm.instance.exports.get_vbo_size(presentation, index);
+function get_data(index) {
+    let ptr = wasm.instance.exports.get_data_ptr(presentation, index);
+    let size = wasm.instance.exports.get_data_size(presentation, index);
     console.log(ptr, size);
-    let vbo;
+    let data;
     if (index == DYNAMIC) {
         vb_ptr_size_dyn = [ptr, size * 5];
-        vbo = get_memory_f32(ptr, size * 5);
+        data = get_memory_f32(ptr, size * 5);
     } else if (index == CONSTANT) {
-        vbo = Float32Array.from(get_memory_u8(ptr, size * 3 * FLOAT_SIZE), v => v / 255);
+        data = get_memory_u8(ptr, size * 4 * FLOAT_SIZE);
+    } else if (index == TEXT) {
+        let buf = get_memory_u8(ptr, size);
+        let msg = new TextDecoder().decode(buf);
+        console.log(msg);
+        data = Uint8Array.from(buf);
     }
-    console.log(vbo);
-    return vbo;
+    console.log(data);
+    return data;
+}
+
+function click(x, y, n = 1) {
+    wasm.instance.exports.click(presentation, x, y, n);
+}
+
+function display() {
+    wasm.instance.exports.display(presentation);
+}
+
+function print(scale) {
+    wasm.instance.exports.print(presentation, scale);
 }
 
 function reset_backing_arraybuffer() {
@@ -115,6 +117,13 @@ function reset_backing_arraybuffer() {
     subdata_slice = get_memory_u32(subdata_ptr, 3);
 }
 
+//=========================================================
+// webgl
+
+let canvas = document.getElementById("canvas");
+let gl = canvas.getContext("webgl2", { premultipliedAlpha: false });
+let vbo_dyn;
+
 const vertex_source = `\
 #version 300 es
 precision highp float;
@@ -122,29 +131,33 @@ precision highp float;
 layout (location=0) in vec4 a_position;
 layout (location=1) in float a_visible;
 layout (location=2) in vec3 a_color;
+layout (location=3) in vec2 a_text;
 
 out vec4 v_color;
+out vec2 v_coords;
+out vec2 v_text;
 
 uniform vec2 u_viewport;
 
-const vec2 vertices[6] = vec2[6](
+const vec2 vertices[] = vec2[](
     vec2(0, 0),
     vec2(1, 0),
     vec2(0, 1),
-
-    vec2(0, 1),
-    vec2(1, 0),
     vec2(1, 1)
 );
 
 void main() {
-    vec2 vertex = vertices[gl_VertexID]*a_position.pq+a_position.xy;
+    vec2 uv = vertices[gl_VertexID];
+    vec2 pos = uv*a_position.pq+a_position.xy;
     if (a_visible == 0.) {
-        v_color = vec4(a_color, 0.0);
+        gl_Position = vec4(4, 4, 0, 1);
+        return;
     } else {
         v_color = vec4(a_color, 1);
     }
-    gl_Position = vec4(vec2(2, -2)*(vertex/u_viewport-0.5), 0, 1);
+    v_text = a_text;
+    v_coords = uv*a_position.pq;
+    gl_Position = vec4(vec2(2, -2)*(pos/u_viewport-0.5), 0, 1);
 }
 `;
 
@@ -153,6 +166,8 @@ const fragment_source = `\
 precision highp float;
 
 in vec4 v_color;
+in vec2 v_coords;
+in vec2 v_text;
 out vec4 fragColor;
 
 void main() {
@@ -163,9 +178,12 @@ void main() {
 function init_gl() {
     canvas.width = WIDTH * SCALE;
     canvas.height = HEIGHT * SCALE;
+    canvas.style.width = canvas.width + "px";
+    canvas.style.height = canvas.height + "px";
 
     if (!gl) {
         console.error("WebGL 2 not available");
+        return;
     }
 
     gl.clearColor(1, 1, 1, 1);
@@ -176,31 +194,30 @@ function init_gl() {
     let vertex_shader = gl.createShader(gl.VERTEX_SHADER);
     gl.shaderSource(vertex_shader, vertex_source);
     gl.compileShader(vertex_shader);
-
     if (!gl.getShaderParameter(vertex_shader, gl.COMPILE_STATUS)) {
         console.error(gl.getShaderInfoLog(vertex_shader));
+        return;
     }
 
     let fragment_shader = gl.createShader(gl.FRAGMENT_SHADER);
     gl.shaderSource(fragment_shader, fragment_source);
     gl.compileShader(fragment_shader);
-
     if (!gl.getShaderParameter(fragment_shader, gl.COMPILE_STATUS)) {
         console.error(gl.getShaderInfoLog(fragment_shader));
+        return;
     }
 
     let program = gl.createProgram();
     gl.attachShader(program, vertex_shader);
     gl.attachShader(program, fragment_shader);
     gl.linkProgram(program);
-
     if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
         console.error(gl.getProgramInfoLog(program));
+        return;
     }
 
     gl.useProgram(program);
-    let viewport_location = gl.getUniformLocation(program, "u_viewport");
-    gl.uniform2f(viewport_location, WIDTH, HEIGHT);
+    gl.uniform2f(gl.getUniformLocation(program, "u_viewport"), WIDTH, HEIGHT);
 
     let vao = gl.createVertexArray();
     gl.bindVertexArray(vao);
@@ -218,9 +235,22 @@ function init_gl() {
     let vbo_const = gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER, vbo_const);
     gl.bufferData(gl.ARRAY_BUFFER, vb_data_const, gl.STATIC_DRAW);
-    gl.vertexAttribPointer(2, 3, gl.FLOAT, false, 12 * FLOAT_SIZE, 0);
+    gl.vertexAttribPointer(2, 3, gl.UNSIGNED_BYTE, true, 4 * FLOAT_SIZE, 0);
     gl.enableVertexAttribArray(2);
     gl.vertexAttribDivisor(2, 1);
+    gl.vertexAttribPointer(3, 2, gl.UNSIGNED_SHORT, false, 4 * FLOAT_SIZE, 3 * FLOAT_SIZE);
+    gl.enableVertexAttribArray(3);
+    gl.vertexAttribDivisor(3, 1);
+
+    let texture = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, texture);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    let width = text_data.length;
+    let height = 1;
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, width, height, 0, gl.RED, gl.UNSIGNED_BYTE, text_data);
 
     render();
 }
@@ -231,81 +261,76 @@ function update_vbo() {
     let end = subdata_slice[2] * 5;
     // console.log(update, start, end);
     if (update && start <= end) {
-        subdata_slice[0] = 1;
+        console.log("UDPATE");
+        subdata_slice[0] = 0;
         gl.bindBuffer(gl.ARRAY_BUFFER, vbo_dyn);
         gl.bufferSubData(gl.ARRAY_BUFFER, start * 4, vb_data_dyn, start, 5 + end - start);
     }
+    return update;
 }
 
 function render() {
     gl.clear(gl.COLOR_BUFFER_BIT);
-    gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, instances);
-}
-
-function display() {
-    wasm.instance.exports.display(presentation);
-}
-function print(scale) {
-    wasm.instance.exports.print(presentation, scale);
-}
-
-function click(x = 1, y = 1, n = 1) {
-    // console.log(x, y, n);
-    let start = Date.now();
-    wasm.instance.exports.click(presentation, x, y, n);
-    // console.log("click_time", Date.now() - start);
-}
-
-function clicks(x = 1, y = 1, n = 1) {
-    // console.log(x, y, n);
-    let start = Date.now();
-    for (let i = 0; i < n; i++) {
-        wasm.instance.exports.click(presentation, x, y, 1);
-        update();
-    }
-    // console.log("clicks_time", Date.now() - start);
+    gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, instances);
 }
 
 function update() {
     reset_backing_arraybuffer();
-    update_vbo();
-    render();
+    if (update_vbo()) render();
 }
 
-let mouse = {
+//=========================================================
+// inputs
+
+let pointer = {
     x: null,
     y: null,
-    buttons: null,
+    held: null,
 }
-canvas.addEventListener("mousedown", e => {
-    mouse.x = e.x;
-    mouse.y = e.y;
-    mouse.buttons = e.buttons;
-});
-canvas.addEventListener("mouseup", e => {
-    mouse.x = e.x;
-    mouse.y = e.y;
-    mouse.buttons = e.buttons;
-});
-canvas.addEventListener("contextmenu", e => {
-    e.preventDefault();
-    e.stopPropagation();
-});
 
-let clicked = false;
-let many_clicks = 100;
+function to_presentation(e) {
+    const rect = canvas.getBoundingClientRect();
+    return [
+        (e.clientX - rect.left) * WIDTH / rect.width,
+        (e.clientY - rect.top) * HEIGHT / rect.height,
+    ];
+}
+
+function init_input() {
+    canvas.style.touchAction = "none";
+
+    canvas.addEventListener("pointerdown", e => {
+        canvas.setPointerCapture(e.pointerId);
+        let [x, y] = to_presentation(e);
+        pointer.x = x;
+        pointer.y = y;
+        if (e.button === 0) {
+            click(pointer.x, pointer.y);
+        } else if (e.button === 2) {
+            pointer.held = true;
+        }
+    });
+
+    canvas.addEventListener("pointermove", e => {
+        if (pointer.held) {
+            let [x, y] = to_presentation(e);
+            pointer.x = x;
+            pointer.y = y;
+        }
+    });
+
+    const release = e => {
+        if (e.button === 2 || e.type === "pointercancel") pointer.held = false;
+    };
+    canvas.addEventListener("pointerup", release);
+    canvas.addEventListener("pointercancel", release);
+
+    canvas.addEventListener("contextmenu", e => e.preventDefault());
+}
+
 function tick() {
-    if ((mouse.buttons & 1 && !clicked) || mouse.buttons & 2) {
-        clicked = true;
-        clicks(
-            (mouse.x - canvas.offsetLeft) * WIDTH / canvas.offsetWidth,
-            (mouse.y - canvas.offsetTop) * HEIGHT / canvas.offsetHeight,
-            mouse.buttons & 2 ? many_clicks : 1,
-        );
-        update();
-    } else if ((mouse.buttons & 1) == 0) {
-        clicked = false
-    }
+    if (pointer.held) click(pointer.x, pointer.y, 1000);
+    update();
     requestAnimationFrame(tick);
 }
 

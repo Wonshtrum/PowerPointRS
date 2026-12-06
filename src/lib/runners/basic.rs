@@ -1,4 +1,7 @@
-use std::{cmp::Reverse, fmt};
+use std::{
+    cmp::Reverse,
+    fmt::{self, Write},
+};
 
 use crate::{
     filters::{Filter, CELL_SHIFT},
@@ -26,6 +29,8 @@ pub struct ShapeConstState {
     pub color: Color,
     pub x: f32,
     pub y: f32,
+    pub text_off: u16,
+    pub text_len: u16,
 }
 
 #[derive(Clone)]
@@ -95,6 +100,7 @@ impl HitTest for Filtered {
 pub struct Presentation<H: HitTest> {
     pub states_dyn: Vec<ShapeDynState>,
     pub states_const: Vec<ShapeConstState>,
+    pub text_data: Vec<u8>,
     pub trigger_update: Vec<bool>,
     pub referers: Vec<Referer>,
     pub timeline: Timeline,
@@ -153,6 +159,7 @@ impl<H: HitTest> Presentation<H> {
         let mut shapes_groups = Vec::with_capacity(total_size);
         let mut trigger_update = Vec::with_capacity(total_size);
         let mut referer_id = 0;
+        let mut text_data = String::new();
         for (id, shape) in slide.shapes.into_iter().rev() {
             let group_size = shape.size();
             let (mut queue, referer) = match shape {
@@ -172,6 +179,7 @@ impl<H: HitTest> Presentation<H> {
                 match shape {
                     Shape::Shape {
                         state: ShapeState { x, y, w, h, color },
+                        text,
                         name,
                         ..
                     } => {
@@ -182,7 +190,23 @@ impl<H: HitTest> Presentation<H> {
                             h,
                             visibility: Visibility::Unknown,
                         });
-                        shapes_const.push(ShapeConstState { color, x, y });
+                        if !text.is_ascii() {
+                            return Err("unsupported: non ascii text");
+                        }
+                        let text_off = if let Some(off) = text_data.find(&text) {
+                            off as u16
+                        } else {
+                            let off = text_data.len() as u16;
+                            text_data.write_str(&text).unwrap();
+                            off
+                        };
+                        shapes_const.push(ShapeConstState {
+                            color,
+                            x,
+                            y,
+                            text_off,
+                            text_len: text.as_bytes().len() as u16,
+                        });
                         shapes_groups.push(referer);
                         trigger_update.push(name.contains("UPDATE"));
                         referer_id += 1;
@@ -231,6 +255,7 @@ impl<H: HitTest> Presentation<H> {
             },
             states_dyn: shapes_dyn,
             states_const: shapes_const,
+            text_data: text_data.into_bytes(),
             trigger_update,
             referers: shapes_groups,
             width: slide.width,
@@ -569,12 +594,20 @@ pub fn apply_effect(
             state_dyn.x = state_const.x;
             state_dyn.y = state_const.y;
         }
-        Effect::SlideOut { complete, .. } => {
+        Effect::SlideOut {
+            complete, origin, ..
+        } => {
             if !*complete {
-                todo!("incomplete SlideOut");
+                if let Some((x, y)) = *origin {
+                    state_dyn.x = x;
+                    state_dyn.y = y;
+                } else {
+                    *origin = Some((state_dyn.x, state_dyn.y));
+                }
+            } else {
+                state_dyn.x = state_const.x;
+                state_dyn.y = state_const.y;
             }
-            state_dyn.x = -state_const.x;
-            state_dyn.y = -state_const.y;
         }
     }
     match (old_visibility, state_dyn.visibility) {
