@@ -3,7 +3,7 @@ use std::time::{Duration, Instant};
 use powerpointrs::{
     experiments,
     render::Canvas,
-    runners::{self, Builder, ClickResult, DynRunner},
+    runners::{Builder, ClickResult, DynRunner},
     Color, Slide,
 };
 

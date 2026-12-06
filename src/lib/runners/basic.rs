@@ -205,7 +205,7 @@ impl<H: HitTest> Presentation<H> {
                             x,
                             y,
                             text_off,
-                            text_len: text.as_bytes().len() as u16,
+                            text_len: text.len() as u16,
                         });
                         shapes_groups.push(referer);
                         trigger_update.push(name.contains("UPDATE"));

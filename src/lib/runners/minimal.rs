@@ -124,13 +124,6 @@ impl Runner for Presentation {
             };
         }
 
-        let len_full = slide
-            .timeline
-            .contexts
-            .iter()
-            .chain([&slide.timeline.main_context])
-            .map(|c| c.animations.len())
-            .sum::<usize>();
         let mut firsts = vec![true; total_size];
         let mut main_context = slide.timeline.main_context;
         let main_context = init_context(
@@ -159,11 +152,6 @@ impl Runner for Presentation {
                 target,
             )?;
         }
-        let len_basic = contexts
-            .iter()
-            .chain([&main_context])
-            .map(|c| c.animations.iter().map(|s| s.len()).sum::<usize>())
-            .sum::<usize>();
 
         Ok(Presentation {
             timeline: MinTimeline {

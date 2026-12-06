@@ -33,8 +33,9 @@ const FLOAT_SIZE = 4;
 
 let WIDTH = 120;
 let HEIGHT = 90;
-const SCALE = 8;
-
+const SIDE = 4;
+const SCALE = 2;
+const TEXT_W = 256;
 
 //=========================================================
 // wasm
@@ -118,6 +119,139 @@ function reset_backing_arraybuffer() {
 }
 
 //=========================================================
+// text rendering
+
+// from: https://moonbench.xyz/projects/tiny-pixel-art-fonts/
+const GLYPHS = {
+    // space
+    " ": ".....................",
+    // upper case
+    "A": ".#.#.#####.##.##.#...",
+    "B": "##.#.###.#.##.####...",
+    "C": ".###.##..#..#.#.##...",
+    "D": "##.#.##.##.##.###....",
+    "E": "####..##.#..#..###...",
+    "F": "####..##.#..#..#.....",
+    "G": ".###..#..#.##.#.#....",
+    "H": "#.##.#####.##.##.#...",
+    "I": "###.#..#..#..#.###...",
+    "J": ".##..#..##.##.#.#....",
+    "K": "#.##.###.#.##.##.#...",
+    "L": "#..#..#..#..#..###...",
+    "M": "##.####.##.##.##.#...",
+    "N": "##.#.##.##.##.##.#...",
+    "O": ".#.#.##.##.##.#.#....",
+    "P": "##.#.#####..#..#.....",
+    "Q": ".###.##.##.####..#...",
+    "R": "##.#.###.#.##.##.#...",
+    "S": ".###...#...#..###....",
+    "T": "###.#..#..#..#..#....",
+    "U": "#.##.##.##.##.####...",
+    "V": "#.##.##.##.##.#.#....",
+    "W": "#.##.##.##.####.##...",
+    "X": "#.##.#.#.#.##.##.#...",
+    "Y": "#.##.#.#..#..#..#....",
+    "Z": "###..#.#.#..#..###...",
+    // lower case
+    "a": "....#...#.###.#.##...",
+    "b": "#..#..##.#.##.#.##...",
+    "c": ".......#.#..#..##....",
+    "d": "..#..#.###.##.#.##...",
+    "e": "....#.#.#####...##...",
+    "f": "....###..##.#..#.....",
+    "g": ".......###.####..###.",
+    "h": "...#..#..##.#.##.#...",
+    "i": "....#.....#..#..#....",
+    "j": "....#.....#..#..#.##.",
+    "k": "...#..#.###.#.##.#...",
+    "l": "...#...#..#..#..#....",
+    "m": "......##.####.##.#...",
+    "n": "......##.#.##.##.#...",
+    "o": ".......#.#.##.#.#....",
+    "p": ".......#.#.###.#..#..",
+    "q": ".......#.#.####..#..#",
+    "r": "......##.#.##..#.....",
+    "s": ".......####...###....",
+    "t": "....#.###.#..#...#...",
+    "u": "......#.##.##.#.##...",
+    "v": "......#.##.##.#.#....",
+    "w": "......#.##.####.##...",
+    "x": "......#.#.#.#.##.#...",
+    "y": "......#.##.#.##..###.",
+    "z": "......##...#.#.#...##",
+    // digits
+    "0": ".#.#.##.#####.#.#....",
+    "1": ".#.##..#..#..#..#....",
+    "2": "##...#.#.#..#..###...",
+    "3": "###..#.#...#..###....",
+    "4": "#.##.####..#..#..#...",
+    "5": "####...#...#..###....",
+    "6": ".#.#..##.#.##.#.#....",
+    "7": "###..#..#.#..#..#....",
+    "8": ".#.#.#.#.#.##.#.#....",
+    "9": "####.#.##..#..#..#...",
+    // punctuation
+    ".": "................#....",
+    ",": ".............#..#....",
+    "!": ".#..#..#..#.....#....",
+    "?": ".#.#.#..#.#.....#....",
+    ":": ".......#.....#.......",
+    ";": ".......#.....#.#.....",
+    "'": "....#..#.............",
+    "\"": "...#.##.#............",
+    "`": "...#...#.............",
+    "_": "...............###...",
+    "-": "......##.............",
+    // brackets
+    "(": ".....#.#..#..#..#...#",
+    ")": "...#...#..#..#..#.#..",
+    "[": "....##.#..#..#..#..##",
+    "]": "...##..#..#..#..#.##.",
+    "{": "....##.#.##..#..#..##",
+    "}": "...##..#..##.#..#.##.",
+    "<": ".....#.#.#...#...#...",
+    ">": "...#...#...#.#.#.....",
+    // symbols
+    "+": "....#.###.#..........",
+    "=": "...###...###.........",
+    "*": "...#.#.#.#.#.........",
+    "^": "....#.#.##.#.........",
+    "$": ".#..###...####..#....",
+    "%": "#.#..#.#..#.#..#.#...",
+    "/": "..#..#.#..#.#..#.....",
+    "#": "...#.#####.#####.#...",
+    "\\": "#..#...#..#...#..#...",
+}
+const GLYPH_MISSING = "#.#.#.#.#.#.#.#.#.#.#";
+const GLYPH_W = 3;
+const GLYPH_H = 7;
+function build_font_atlas() {
+    let width = GLYPH_W * 256;
+    let height = GLYPH_H;
+    let data = new Uint8Array(width*height);
+    for (let c = 0; c < 256; c++) {
+        let ch = String.fromCharCode(c);
+        let g = GLYPHS[ch] ?? GLYPHS[ch.toUpperCase()] ?? GLYPH_MISSING;
+        for (let x = 0; x < GLYPH_W; x++) {
+            for (let y = 0; y < GLYPH_H; y++) {
+                if (g[y*GLYPH_W+x] === "#") data[c*GLYPH_W+y*width+x] = 255;
+            }
+        }
+    }
+    return { width, height, data }
+}
+
+function upload_binary_texture(unit, width, height, data) {
+    gl.activeTexture(gl.TEXTURE0 + unit);
+    gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8UI, width, height, 0, gl.RED_INTEGER, gl.UNSIGNED_BYTE, data);
+}
+
+//=========================================================
 // webgl
 
 let canvas = document.getElementById("canvas");
@@ -135,7 +269,8 @@ layout (location=3) in vec2 a_text;
 
 out vec4 v_color;
 out vec2 v_coords;
-out vec2 v_text;
+flat out vec2 v_size;
+flat out vec2 v_text;
 
 uniform vec2 u_viewport;
 
@@ -156,6 +291,7 @@ void main() {
         v_color = vec4(a_color, 1);
     }
     v_text = a_text;
+    v_size = a_position.pq;
     v_coords = uv*a_position.pq;
     gl_Position = vec4(vec2(2, -2)*(pos/u_viewport-0.5), 0, 1);
 }
@@ -167,19 +303,42 @@ precision highp float;
 
 in vec4 v_color;
 in vec2 v_coords;
-in vec2 v_text;
+flat in vec2 v_size;
+flat in vec2 v_text;
 out vec4 fragColor;
 
+uniform highp usampler2D u_text;
+uniform highp usampler2D u_font;
+
+const int TEXT_W = ${TEXT_W};
+const float SIDE = ${SIDE}.;
+const int GW = ${GLYPH_W+1};
+const int GH = ${GLYPH_H+1};
+
 void main() {
-    fragColor = v_color;
+    vec3 color = v_color.rgb;
+    if (int(v_text.y) > 0) {
+        ivec2 coords = ivec2(v_coords * SIDE);
+        ivec2 p = coords % ivec2(GW, GH);
+        int cols = int(v_size.x * SIDE)/GW;
+        int i = coords.x/GW + cols*(coords.y/GH);
+        if (i < int(v_text.y) && p.x > 0 && p.y > 0 && p.y < GH) {
+            i += int(v_text.x);
+            int ch = int(texelFetch(u_text, ivec2(i % TEXT_W, i / TEXT_W), 0).r);
+            int g  = int(texelFetch(u_font, ivec2((GW-1)*ch + p.x-1, p.y-1), 0).r);
+            vec3 text_color = dot(color, vec3(0.299, 0.587, 0.114)) > 0.5 ? vec3(0.0) : vec3(1.0);
+            color = mix(color, text_color, float(g)/255.);
+        }
+    }
+    fragColor = vec4(color, v_color.a);
 }
 `;
 
 function init_gl() {
-    canvas.width = WIDTH * SCALE;
-    canvas.height = HEIGHT * SCALE;
-    canvas.style.width = canvas.width + "px";
-    canvas.style.height = canvas.height + "px";
+    canvas.width = WIDTH * SIDE;
+    canvas.height = HEIGHT * SIDE;
+    canvas.style.width = canvas.width * SCALE + "px";
+    canvas.style.height = canvas.height * SCALE + "px";
 
     if (!gl) {
         console.error("WebGL 2 not available");
@@ -242,15 +401,15 @@ function init_gl() {
     gl.enableVertexAttribArray(3);
     gl.vertexAttribDivisor(3, 1);
 
-    let texture = gl.createTexture();
-    gl.bindTexture(gl.TEXTURE_2D, texture);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-    let width = text_data.length;
-    let height = 1;
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, width, height, 0, gl.RED, gl.UNSIGNED_BYTE, text_data);
+    let text_rows = Math.max(1, Math.ceil(text_data.length / TEXT_W));
+    let text_padded = new Uint8Array(text_rows * TEXT_W);
+    text_padded.set(text_data);
+    upload_binary_texture(0, TEXT_W, text_rows, text_padded);
+    gl.uniform1i(gl.getUniformLocation(program, "u_text"), 0);
+
+    let font = build_font_atlas();
+    upload_binary_texture(1, font.width, font.height, font.data);
+    gl.uniform1i(gl.getUniformLocation(program, "u_font"), 1);
 
     render();
 }
@@ -261,7 +420,6 @@ function update_vbo() {
     let end = subdata_slice[2] * 5;
     // console.log(update, start, end);
     if (update && start <= end) {
-        console.log("UDPATE");
         subdata_slice[0] = 0;
         gl.bindBuffer(gl.ARRAY_BUFFER, vbo_dyn);
         gl.bufferSubData(gl.ARRAY_BUFFER, start * 4, vb_data_dyn, start, 5 + end - start);
