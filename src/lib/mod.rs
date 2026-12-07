@@ -16,7 +16,7 @@ pub fn pause() {
 //=========================================================
 // Shape
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 #[repr(C)]
 pub struct Color {
     pub r: u8,
@@ -251,6 +251,7 @@ impl Effect {
     }
 }
 
+#[derive(Clone, Copy, Debug)]
 pub enum MacroEffect {
     Appear,
     Disappear,
@@ -364,6 +365,15 @@ impl Timeline {
             None => self.main_context.animations.push(animation),
         }
     }
+
+    pub fn move_context(&mut self, on: Referer) {
+        if let Some(context) = self.contexts.get_mut(on.index()) {
+            if context.prio != 0 {
+                self.prio += 1;
+                context.prio = self.prio;
+            }
+        }
+    }
 }
 
 //=========================================================
@@ -396,5 +406,9 @@ impl Slide {
 
     pub fn tl_add(&mut self, target: Referer, effect: Effect, click: bool, on: Option<Referer>) {
         self.timeline.add(target, effect, click, on)
+    }
+
+    pub fn tl_move(&mut self, on: Referer) {
+        self.timeline.move_context(on)
     }
 }

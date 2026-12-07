@@ -76,7 +76,6 @@ pub fn rule110(rows: usize, cols: usize) -> Scenario {
         // set initial state
         (width, 10.),
     ];
-    setup.shrink_to_fit();
     Scenario {
         name: format!("rule110 {rows}x{cols}"),
         slide,
@@ -88,13 +87,49 @@ pub fn rule110(rows: usize, cols: usize) -> Scenario {
         },
     }
 }
+pub fn cpu(n_bytes: usize) -> Scenario {
+    let slide = experiments::cpu(n_bytes);
+    let mut setup = vec![
+        (3., 3.), //trigger main
+    ];
+    let bytes = [
+        0b1101000, 5, // LDX #
+        0b1101001, 6, // LDY #
+        0b1110000, 8,         // JMP .test
+        0b1000011, // dec Y
+        0b11010,   // add X
+        0b1100001, // test Y
+        0b1110111, 6,         // BNE
+        0b1001000, // KEY
+    ];
+    for (i, byte) in bytes.iter().enumerate() {
+        for j in 0..8 {
+            if (byte >> j) & 1 == 1 {
+                let (x, y) = (14 + i * 6, 37 + 2 * j);
+                setup.push((x as f32 + 0.5, y as f32 + 0.5));
+            }
+        }
+    }
+    Scenario {
+        name: format!("cpu {n_bytes}"),
+        slide,
+        script: Script {
+            target: (0., 10.),
+            setup,
+            steps: 5400,
+        },
+    }
+}
 
-pub fn scenarios() -> Vec<Scenario> {
+type ScenarioFn = fn() -> Scenario;
+pub fn scenarios() -> Vec<ScenarioFn> {
     vec![
-        rule110(20, 20),
-        rule110(40, 40),
-        rule110(60, 60),
-        rule110(120, 120),
+        || rule110(20, 20),
+        || rule110(40, 40),
+        || rule110(60, 60),
+        || rule110(120, 120),
+        || cpu(16),
+        || cpu(64 * 1024),
     ]
 }
 
@@ -122,9 +157,10 @@ fn checksum(runner: &dyn DynRunner) -> (Canvas, u64) {
 }
 
 /// Every runner x every scenario. The first runner is the reference for the correctness column.
-pub fn bench(runners: &[(&'static str, Builder)], scenarios: &[Scenario]) -> Vec<Report> {
+pub fn bench(runners: &[(&'static str, Builder)], scenarios: &[ScenarioFn]) -> Vec<Report> {
     let mut reports = Vec::new();
     for scenario in scenarios {
+        let scenario = scenario();
         let mut reference = None;
         for (name, build) in runners {
             print!("Running {} with {name}... ", scenario.name);
