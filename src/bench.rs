@@ -65,7 +65,7 @@ pub struct Scenario {
 pub fn rule110(rows: usize, cols: usize) -> Scenario {
     let slide = experiments::rule110(rows, cols);
     let width = slide.width;
-    let mut setup = vec![
+    let setup = vec![
         (15., 15.), // trigger main
         // set rule 110 (0b01101110)
         (22., 4.),
@@ -146,7 +146,7 @@ pub struct Report {
 
 fn checksum(runner: &dyn DynRunner) -> (Canvas, u64) {
     // FNV-1a over the final frame
-    let canvas = runner.render(1., Color::WHITE);
+    let canvas = runner.render_flat(1., Color::WHITE);
     let mut h = 0xcbf29ce484222325u64;
     for p in &canvas.pixels {
         for b in [p.r, p.g, p.b] {
@@ -185,16 +185,22 @@ pub fn bench(runners: &[(&'static str, Builder)], scenarios: &[ScenarioFn]) -> V
                 matches_reference,
             });
             match matches_reference {
+                None => {
+                    println!("ref");
+                    println!("{}", runner.render_term(1., Color::WHITE));
+                }
                 Some(false) => {
                     println!("diff!\n{canvas}");
+                    println!("{}", runner.render_term(1., Color::WHITE));
                 }
-                _ => println!("ok"),
+                Some(true) => println!("ok"),
             }
         }
     }
     reports
 }
 
+#[allow(clippy::print_literal)]
 pub fn print(reports: &[Report]) {
     println!(
         "{:<16} {:<15} {:>9} {:>10} {:>10} {:>11} {:>9} {:>9} {:>10} {:>10}  {}",
