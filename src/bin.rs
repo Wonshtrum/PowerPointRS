@@ -44,6 +44,6 @@ fn main() {
         presentation.click(0., 20.).unwrap();
     }
     println!("{:?}", start.elapsed());
-    println!("{}", presentation.render(1., Color::WHITE));
+    println!("{}", presentation.render_flat(1., Color::WHITE));
     println!("iterations: {}", presentation.iters);
 }

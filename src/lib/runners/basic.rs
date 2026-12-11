@@ -5,8 +5,8 @@ use std::{
 
 use crate::{
     filters::{Filter, CELL_SHIFT},
-    render::Canvas,
-    runners::{ClickResult, Runner, RunnerError},
+    render::{CanvasStore, PixelStore},
+    runners::{update_iters, ClickResult, Runner, RunnerError},
     Color, Context, Effect, Preset, Referer, Shape, ShapeState, Slide, Timeline,
 };
 
@@ -150,7 +150,7 @@ impl<H: HitTest> fmt::Debug for Presentation<H> {
 }
 
 impl<H: HitTest> Presentation<H> {
-    fn common_new(mut slide: Slide) -> Result<Self, RunnerError> {
+    pub fn common_new(mut slide: Slide) -> Result<Self, RunnerError> {
         slide.shapes.sort_by_key(|s| s.1.z());
         let total_size = slide.shapes.iter().map(|e| e.1.size()).sum();
         let mut refs = vec![Referer::Shape(0); slide.shapes.len()];
@@ -268,18 +268,31 @@ impl<H: HitTest> Presentation<H> {
     fn common_under(&mut self, x: f32, y: f32) -> Option<Referer> {
         for (index, state) in self.states_dyn.iter().enumerate().rev() {
             if state.is_visible() && state.contains(x, y) {
-                self.iters += self.states_const.len() - index;
+                update_iters!(self.iters, self.states_const.len() - index);
+                #[cfg(feature = "print_under")]
+                {
+                    let s = &self.states_const[index];
+                    if s.text_len > 0 {
+                        let start = s.text_off as usize;
+                        let end = (s.text_off + s.text_len) as usize;
+                        println!("{:?}", String::from_utf8_lossy(&self.text_data[start..end]));
+                    }
+                }
                 return Some(self.referers[index]);
             }
         }
-        self.iters += self.states_const.len();
+        update_iters!(self.iters, self.states_const.len());
         None
     }
 
-    fn common_render(&self, scale: f32, background: Color) -> Canvas<Color> {
+    fn common_render<P: PixelStore<Brush = Color>, C: CanvasStore<P>>(
+        &self,
+        scale: f32,
+        background: Color,
+    ) -> C {
         let width = (self.width * scale) as usize;
         let height = (self.height * scale) as usize;
-        let mut canvas = Canvas::new(width, height, background);
+        let mut canvas = C::new(width, height, background);
         for i in 0..self.states_dyn.len() {
             let ShapeDynState {
                 x,
@@ -289,12 +302,22 @@ impl<H: HitTest> Presentation<H> {
                 visibility: visibiliy,
             } = self.states_dyn[i];
             if visibiliy.is_visible() {
-                let ShapeConstState { color, .. } = self.states_const[i];
+                let ShapeConstState {
+                    color,
+                    text_off,
+                    text_len,
+                    ..
+                } = self.states_const[i];
                 let x = (x * scale + 0.5) as isize;
                 let y = (y * scale + 0.5) as isize;
                 let w = (w * scale + 0.5) as isize;
                 let h = (h * scale + 0.5) as isize;
-                canvas.fill_rect(x, y, w, h, color);
+                let text = (text_len > 0).then_some({
+                    let start = text_off as usize;
+                    let end = (text_off + text_len) as usize;
+                    unsafe { str::from_utf8_unchecked(&self.text_data[start..end]) }
+                });
+                canvas.fill_rect(x, y, w, h, color, text);
             }
         }
         canvas
@@ -308,7 +331,11 @@ impl Runner for Presentation<Raw> {
         Self::common_new(slide)
     }
 
-    fn render(&self, scale: f32, background: Color) -> Canvas<Color> {
+    fn render<P: PixelStore<Brush = Color>, C: CanvasStore<P>>(
+        &self,
+        scale: f32,
+        background: Color,
+    ) -> C {
         self.common_render(scale, background)
     }
 
@@ -374,7 +401,11 @@ impl Runner for Presentation<Cached> {
         Self::common_new(slide)
     }
 
-    fn render(&self, scale: f32, background: Color) -> Canvas<Color> {
+    fn render<P: PixelStore<Brush = Color>, C: CanvasStore<P>>(
+        &self,
+        scale: f32,
+        background: Color,
+    ) -> C {
         self.common_render(scale, background)
     }
 
@@ -390,12 +421,12 @@ impl Runner for Presentation<Cached> {
         };
         for (index, state) in self.states_dyn.iter().enumerate().take(start_index).rev() {
             if state.is_visible() && state.contains(x, y) {
-                self.iters += start_index - index;
+                update_iters!(self.iters, start_index - index);
                 self.cache_hit = CacheHit { x, y, index };
                 return Some(self.referers[index]);
             }
         }
-        self.iters += start_index;
+        update_iters!(self.iters, start_index);
         self.cache_hit = CacheHit { x, y, index: 0 };
         None
     }
@@ -476,7 +507,11 @@ impl Runner for Presentation<Filtered> {
         Ok(p)
     }
 
-    fn render(&self, scale: f32, background: Color) -> Canvas<Color> {
+    fn render<P: PixelStore<Brush = Color>, C: CanvasStore<P>>(
+        &self,
+        scale: f32,
+        background: Color,
+    ) -> C {
         self.common_render(scale, background)
     }
 
@@ -489,7 +524,10 @@ impl Runner for Presentation<Filtered> {
             return self.common_under(x, y);
         }
         let i = self.h.filter.last();
-        self.iters += (self.states_const.len() - i.unwrap_or(0)) >> CELL_SHIFT;
+        update_iters!(
+            self.iters,
+            (self.states_const.len() - i.unwrap_or(0)) >> CELL_SHIFT
+        );
         i.map(|index| self.referers[index])
     }
 

@@ -1,3 +1,6 @@
+#![allow(clippy::match_like_matches_macro)]
+#![allow(clippy::single_match)]
+
 use std::{fmt, io::BufRead};
 
 pub mod experiments;

@@ -2,8 +2,8 @@ use std::{collections::HashMap, fmt};
 
 use crate::{
     filters::{Cell, DoubleFilter, Filter, CELL_MASK, CELL_SHIFT},
-    render::Canvas,
-    runners::{ClickResult, Runner, RunnerError},
+    render::{CanvasStore, PixelStore},
+    runners::{update_iters, ClickResult, Runner, RunnerError},
     Color, Context, Effect, Shape, ShapeState, Slide,
 };
 
@@ -15,6 +15,7 @@ pub struct ShapeConstState {
     pub h: f32,
     pub color: Color,
     pub hide: bool,
+    pub text: String,
 }
 
 #[derive(Clone, Default)]
@@ -106,6 +107,7 @@ impl Runner for Presentation {
                 Shape::Shape {
                     state: ShapeState { x, y, w, h, color },
                     name,
+                    text,
                     ..
                 } => {
                     refs[id] = referer_id;
@@ -117,6 +119,7 @@ impl Runner for Presentation {
                         y,
                         w,
                         h,
+                        text,
                         hide: name.contains("HIDE"),
                     });
                 }
@@ -171,7 +174,10 @@ impl Runner for Presentation {
     fn under(&mut self, x: f32, y: f32) -> Option<usize> {
         if self.target == (x, y) {
             let i = self.states_dyn.last();
-            self.iters += (self.states_const.len() - i.unwrap_or(0)) >> CELL_SHIFT;
+            update_iters!(
+                self.iters,
+                (self.states_const.len() - i.unwrap_or(0)) >> CELL_SHIFT
+            );
             return i;
         } else {
             for i in (0..self.states_const.len()).rev() {
@@ -184,13 +190,13 @@ impl Runner for Presentation {
                         (state_const.x, state_const.y)
                     };
                     if x >= sx && y >= sy && x <= sx + state_const.w && y <= sy + state_const.h {
-                        self.iters += self.states_const.len() - i;
+                        update_iters!(self.iters, self.states_const.len() - i);
                         return Some(i);
                     }
                 }
             }
         }
-        self.iters += self.states_const.len();
+        update_iters!(self.iters, self.states_const.len());
         None
     }
 
@@ -224,10 +230,14 @@ impl Runner for Presentation {
         ClickResult::from(target.map(|t| self.trigger_update.get(t)))
     }
 
-    fn render(&self, scale: f32, background: Color) -> Canvas<Color> {
+    fn render<P: PixelStore<Brush = Color>, C: CanvasStore<P>>(
+        &self,
+        scale: f32,
+        background: Color,
+    ) -> C {
         let width = (self.width * scale) as usize;
         let height = (self.height * scale) as usize;
-        let mut canvas = Canvas::new(width, height, background);
+        let mut canvas = C::new(width, height, background);
         for i in 0..self.states_const.len() {
             let (visible, targeted) = self.states_dyn.get(i);
             if visible {
@@ -238,16 +248,17 @@ impl Runner for Presentation {
                     w,
                     h,
                     hide,
-                } = self.states_const[i];
-                if hide {
+                    text,
+                } = &self.states_const[i];
+                if *hide {
                     continue;
                 }
-                let (x, y) = if targeted { self.target } else { (x, y) };
+                let (x, y) = if targeted { self.target } else { (*x, *y) };
                 let x = (x * scale + 0.5) as isize;
                 let y = (y * scale + 0.5) as isize;
                 let w = (w * scale + 0.5) as isize;
                 let h = (h * scale + 0.5) as isize;
-                canvas.fill_rect(x, y, w, h, color);
+                canvas.fill_rect(x, y, w, h, *color, Some(text));
             }
         }
         canvas

@@ -17,3 +17,7 @@ path = "src/wasm.rs"
 
 [profile.release]
 strip = "symbols"
+
+[features]
+print_under = []
+count_iters = []
