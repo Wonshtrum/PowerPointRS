@@ -11,9 +11,8 @@ path = "src/lib/mod.rs"
 name = "pptbin"
 path = "src/bin.rs"
 
-[[bin]]
-name = "pptwasm"
-path = "src/wasm.rs"
+[dependencies]
+zip = { version = "9.10", optional = true, default-features=false, features=["deflate"] }
 
 [profile.release]
 strip = "symbols"
@@ -21,3 +20,4 @@ strip = "symbols"
 [features]
 print_under = []
 count_iters = []
+pptx_format = ["dep:zip"]

@@ -1,5 +1,4 @@
 pub mod basic;
-pub mod machine;
 pub mod minimal;
 
 use crate::{

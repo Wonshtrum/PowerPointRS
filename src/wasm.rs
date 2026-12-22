@@ -1,5 +1,3 @@
-#![no_main]
-
 use powerpointrs::{
     console, experiments,
     runners::{basic::PresentationRaw as Presentation, ClickResult, Runner},
