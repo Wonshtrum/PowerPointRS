@@ -9,6 +9,15 @@ pub mod host;
 pub mod render;
 pub mod runners;
 
+#[cfg(feature = "pptx_format")]
+pub mod boilerplate;
+#[cfg(feature = "pptx_format")]
+pub mod package;
+#[cfg(feature = "pptx_format")]
+pub mod serialize;
+#[cfg(feature = "pptx_format")]
+pub mod xmlgen;
+
 //=========================================================
 // Debug
 
@@ -85,6 +94,7 @@ pub enum Shape {
     },
     Group {
         z: Z,
+        name: &'static str,
         shapes: Vec<Shape>,
     },
 }
@@ -107,6 +117,31 @@ impl Shape {
         match self {
             Shape::Shape { .. } => 1,
             Shape::Group { shapes, .. } => shapes.iter().map(Shape::size).sum(),
+        }
+    }
+
+    /// Bounding box (x, y, w, h) of a shape, recursing into groups.
+    pub fn bbox(&self) -> (f32, f32, f32, f32) {
+        match self {
+            Shape::Shape { state, .. } => (state.x, state.y, state.w, state.h),
+            Shape::Group { shapes, .. } => {
+                let mut min_x = f32::INFINITY;
+                let mut min_y = f32::INFINITY;
+                let mut max_x = f32::NEG_INFINITY;
+                let mut max_y = f32::NEG_INFINITY;
+                for shape in shapes {
+                    let (x, y, w, h) = shape.bbox();
+                    min_x = min_x.min(x);
+                    min_y = min_y.min(y);
+                    max_x = max_x.max(x + w);
+                    max_y = max_y.max(y + h);
+                }
+                if shapes.is_empty() {
+                    (0., 0., 0., 0.)
+                } else {
+                    (min_x, min_y, max_x - min_x, max_y - min_y)
+                }
+            }
         }
     }
 }

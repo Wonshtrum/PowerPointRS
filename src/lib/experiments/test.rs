@@ -7,9 +7,11 @@ pub fn test() -> Slide {
     let r2 = shape!(@slide, 3, 3, 3, 3, z=(3), c=(0, 0, 255));
     let r3 = slide.add(Shape::Group {
         z: z!(3),
+        name: "",
         shapes: vec![
             Shape::Group {
                 z: z!(7),
+                name: "",
                 shapes: vec![
                     shape! {8, 8, 8, 8, z=(8), c=(250, 200, 0)},
                     shape! {7, 7, 7, 7, z=(7), c=(200, 250, 0)},

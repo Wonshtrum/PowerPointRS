@@ -43,7 +43,7 @@ const TEXT_W = 256;
 async function init() {
     const wasmBuf = await fs_fetch(
         "Wonshtrum", "Binaries", "master",
-        ["../target/wasm32-unknown-unknown/release/pptwasm.wasm"],
+        ["../target/wasm32-unknown-unknown/release/pptbin.wasm"],
         { rootPath: "powerpointrs", extensions: ["wasm"] },
     );
     wasm = await WebAssembly.instantiate(wasmBuf, {
