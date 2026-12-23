@@ -1,0 +1,86 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1240" height="700" font-family="Inter,Segoe UI,Helvetica,Arial,sans-serif">
+<defs>
+<marker id="a" markerHeight="8" markerUnits="userSpaceOnUse" markerWidth="8" orient="auto" refX="9" refY="5" viewBox="0 0 10 10">
+<path fill="#1c2333" d="m0 0 10 5-10 5z"/>
+</marker>
+</defs>
+<text x="28" y="65" fill="#667085" font-size="13" font-weight="600">Generators</text>
+<text x="28" y="373" fill="#667085" font-size="13" font-weight="600">Artifacts</text>
+<text x="28" y="500" fill="#667085" font-size="13" font-weight="600">Runners</text>
+<text x="28" y="621" fill="#667085" font-size="13" font-weight="600">Renderers</text>
+<rect width="230" height="44" x="185" y="40" fill="#fff" stroke="#1c2333" stroke-width="1.6" rx="8"/>
+<text x="300" y="67" fill="#1c2333" font-size="15" font-weight="600" text-anchor="middle">PowerPointRS generators</text>
+<rect width="150" height="44" x="565" y="40" fill="#fff" stroke="#1c2333" stroke-dasharray="6 4" stroke-width="1.6" rx="8"/>
+<text x="640" y="67" fill="#1c2333" font-size="15" font-weight="600" text-anchor="middle">HDL</text>
+<rect width="150" height="44" x="775" y="40" fill="#fff" stroke="#1c2333" stroke-dasharray="6 4" stroke-width="1.6" rx="8"/>
+<text x="850" y="67" fill="#1c2333" font-size="15" font-weight="600" text-anchor="middle">C compiler</text>
+<rect width="590" height="48" x="145" y="160" fill="#d9f5e3" stroke="#16a34a" stroke-width="1.6" rx="8"/>
+<text x="440" y="189" fill="#1c2333" font-size="17" font-weight="600" text-anchor="middle">PowerPointRS semantic representation</text>
+<path fill="none" stroke="#1c2333" stroke-width="1.6" marker-end="url(#a)" d="M300 84v75"/>
+<path fill="none" stroke="#1c2333" stroke-dasharray="6 5" stroke-width="1.6" marker-end="url(#a)" d="M610 84v75"/>
+<path fill="none" stroke="#1c2333" stroke-dasharray="6 5" stroke-width="1.6" marker-end="url(#a)" d="M680 84v255"/>
+<text x="689" y="128" fill="#667085" font-size="12" font-weight="500">bypass</text>
+<path fill="none" stroke="#1c2333" stroke-dasharray="6 5" stroke-width="1.6" marker-end="url(#a)" d="M850 84v206H710v49"/>
+<rect width="150" height="56" x="145" y="340" fill="#e3edff" stroke="#3b72e0" stroke-width="1.6" rx="8"/>
+<text x="220" y="373" fill="#1c2333" font-size="17" font-weight="600" text-anchor="middle">PPTX</text>
+<rect width="150" height="56" x="345" y="340" fill="#e3edff" stroke="#3b72e0" stroke-width="1.6" rx="8"/>
+<text x="420" y="373" fill="#1c2333" font-size="17" font-weight="600" text-anchor="middle">Basic</text>
+<rect width="180" height="56" x="550" y="340" fill="#e3edff" stroke="#3b72e0" stroke-width="1.6" rx="8"/>
+<text x="640" y="373" fill="#1c2333" font-size="17" font-weight="600" text-anchor="middle">Minimal</text>
+<rect width="150" height="56" x="825" y="340" fill="#e3edff" stroke="#3b72e0" stroke-dasharray="6 4" stroke-width="1.6" rx="8"/>
+<text x="900" y="373" fill="#1c2333" font-size="17" font-weight="600" text-anchor="middle">Residue</text>
+<path fill="none" stroke="#1c2333" stroke-width="1.6" marker-end="url(#a)" d="M198 208v131"/>
+<path fill="none" stroke="#1c2333" stroke-dasharray="6 5" stroke-width="1.6" marker-end="url(#a)" d="M232 340V209"/>
+<text x="240" y="262" fill="#667085" font-size="12" font-weight="500">parse</text>
+<path fill="none" stroke="#1c2333" stroke-width="1.6" marker-end="url(#a)" d="M398 208v131"/>
+<path fill="none" stroke="#1c2333" stroke-dasharray="6 5" stroke-width="1.6" marker-end="url(#a)" d="M432 340V209"/>
+<text x="440" y="262" fill="#667085" font-size="12" font-weight="500">lift</text>
+<path fill="none" stroke="#1c2333" stroke-width="1.6" marker-end="url(#a)" d="M578 208v131"/>
+<path fill="none" stroke="#1c2333" stroke-dasharray="6 5" stroke-width="1.6" marker-end="url(#a)" d="M612 340V209"/>
+<text x="620" y="262" fill="#667085" font-size="12" font-weight="500">lift</text>
+<path fill="none" stroke="#1c2333" stroke-dasharray="6 5" stroke-width="1.6" marker-end="url(#a)" d="M730 368h94"/>
+<text x="777" y="358" fill="#667085" font-size="12" font-weight="500" text-anchor="middle">decompile</text>
+<rect width="150" height="290" x="1045" y="340" fill="#fdf0c4" stroke="#d97706" stroke-dasharray="6 4" stroke-width="1.6" rx="8"/>
+<text x="1120" y="500" fill="#1c2333" font-size="15" font-weight="600" text-anchor="middle">Executable</text>
+<path fill="none" stroke="#1c2333" stroke-dasharray="6 5" stroke-width="1.6" marker-end="url(#a)" d="M975 368h69"/>
+<text x="1010" y="358" fill="#667085" font-size="12" font-weight="500" text-anchor="middle">LLVM</text>
+<path fill="none" stroke="#1c2333" stroke-width="1.6" marker-end="url(#a)" d="M220 396v73"/>
+<rect width="180" height="48" x="130" y="470" fill="#fff" stroke="#1c2333" stroke-width="1.6" rx="8"/>
+<text x="220" y="499" fill="#1c2333" font-size="15" font-weight="600" text-anchor="middle">Microsoft PowerPoint</text>
+<path fill="none" stroke="#1c2333" stroke-width="1.6" marker-end="url(#a)" d="M420 396v73"/>
+<rect width="160" height="48" x="340" y="470" fill="#fff" stroke="#1c2333" stroke-width="1.6" rx="8"/>
+<text x="420" y="499" fill="#1c2333" font-size="15" font-weight="600" text-anchor="middle">Basic runner</text>
+<path fill="none" stroke="#1c2333" stroke-width="1.6" marker-end="url(#a)" d="M900 396v73"/>
+<rect width="160" height="48" x="820" y="470" fill="#fff" stroke="#1c2333" stroke-dasharray="6 4" stroke-width="1.6" rx="8"/>
+<text x="900" y="499" fill="#1c2333" font-size="15" font-weight="600" text-anchor="middle">Residue runner</text>
+<path fill="none" stroke="#1c2333" stroke-width="1.6" marker-end="url(#a)" d="M640 396v73"/>
+<rect width="180" height="48" x="550" y="470" fill="#fff" stroke="#1c2333" stroke-width="1.6" rx="8"/>
+<text x="640" y="499" fill="#1c2333" font-size="15" font-weight="600" text-anchor="middle">Minimal runner</text>
+<rect width="180" height="48" x="550" y="526" fill="#fff" stroke="#1c2333" stroke-width="1.6" rx="8"/>
+<text x="640" y="555" fill="#1c2333" font-size="15" font-weight="600" text-anchor="middle">Hierarchical runner</text>
+<path fill="none" stroke="#1c2333" stroke-width="1.6" marker-end="url(#a)" d="M550 368h-15v182h14"/>
+<path fill="none" stroke="#1c2333" stroke-width="1.6" marker-end="url(#a)" d="M220 518v83"/>
+<rect width="108.8" height="28" x="166" y="602" fill="#1c2333" rx="14"/>
+<text x="220" y="621" fill="#fff" font-size="12.5" font-weight="600" text-anchor="middle">Presentation</text>
+<path fill="none" stroke="#1c2333" stroke-width="1.6" marker-end="url(#a)" d="M420 518v83"/>
+<rect width="64.4" height="28" x="321" y="602" fill="#1c2333" rx="14"/>
+<text x="353" y="621" fill="#fff" font-size="12.5" font-weight="600" text-anchor="middle">WebGL2</text>
+<rect width="42.2" height="28" x="392" y="602" fill="#1c2333" rx="14"/>
+<text x="413" y="621" fill="#fff" font-size="12.5" font-weight="600" text-anchor="middle">TUI</text>
+<rect width="79.2" height="28" x="440" y="602" fill="#1c2333" rx="14"/>
+<text x="479" y="621" fill="#fff" font-size="12.5" font-weight="600" text-anchor="middle">Headless</text>
+<path fill="none" stroke="#1c2333" stroke-width="1.6" marker-end="url(#a)" d="M640 574v27"/>
+<rect width="42.2" height="28" x="576" y="602" fill="#1c2333" rx="14"/>
+<text x="597" y="621" fill="#fff" font-size="12.5" font-weight="600" text-anchor="middle">TUI</text>
+<rect width="79.2" height="28" x="625" y="602" fill="#1c2333" rx="14"/>
+<text x="664" y="621" fill="#fff" font-size="12.5" font-weight="600" text-anchor="middle">Headless</text>
+<path fill="none" stroke="#1c2333" stroke-width="1.6" marker-end="url(#a)" d="M900 518v83"/>
+<rect width="42.2" height="28" x="836" y="602" fill="#1c2333" rx="14"/>
+<text x="857" y="621" fill="#fff" font-size="12.5" font-weight="600" text-anchor="middle">TUI</text>
+<rect width="79.2" height="28" x="885" y="602" fill="#1c2333" rx="14"/>
+<text x="924" y="621" fill="#fff" font-size="12.5" font-weight="600" text-anchor="middle">Headless</text>
+<path stroke="#1c2333" stroke-width="1.6" d="M930 668h36"/>
+<text x="974" y="673" fill="#667085" font-size="13" font-weight="500">working</text>
+<path stroke="#1c2333" stroke-dasharray="6 5" stroke-width="1.6" d="M1060 668h36"/>
+<text x="1104" y="673" fill="#667085" font-size="13" font-weight="500">planned</text>
+</svg>
