@@ -90,11 +90,11 @@ pub fn rule110(rows: usize, cols: usize) -> Slide {
             }
         }
     }
-    for c0 in controlers.iter().copied() {
-        for c1 in controlers.iter().copied().chain([start]) {
+    for c0 in &controlers {
+        for c1 in controlers.iter().chain([&start]) {
             anim!(@s, c0 => Place, on=c1);
         }
-        for c1 in call_in.iter().copied() {
+        for c1 in &call_in {
             anim!(@s, c0 => Target(TX, TY), on=c1);
         }
     }
@@ -114,7 +114,7 @@ pub fn rule110(rows: usize, cols: usize) -> Slide {
 
     let mut last = start;
     for y in 0..rows {
-        for target in matrix.iter().flatten().copied() {
+        for target in matrix.iter().flatten() {
             anim!(@s, target => Appear, on=last);
         }
         for x in 0..cols {

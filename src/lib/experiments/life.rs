@@ -31,7 +31,7 @@ impl Cell {
         );
         let connect = std::array::from_fn(|_| shape!(@s, TX, TY, W, W, z=(0), c=(0, 255, 255)));
 
-        for (i, counter_shape) in counter.iter().copied().enumerate() {
+        for (i, counter_shape) in counter.iter().enumerate() {
             if i == 1 {
                 anim!(@s, die => Disappear, on=counter_shape);
             }
@@ -130,7 +130,7 @@ pub fn life(rows: usize, cols: usize) -> Slide {
                 anim!(@s, connector => Disappear, on=start);
             }
             anim!(@s, cell.counter[0] => SlideIn, on=step);
-            for counter_shape in cell.counter.iter().skip(1).copied() {
+            for counter_shape in cell.counter.iter().skip(1) {
                 anim!(@s, counter_shape => Disappear, on=step);
             }
             anim!(@s, cell.alive => Target(TX, TY), on=step);

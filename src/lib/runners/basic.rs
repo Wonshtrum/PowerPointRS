@@ -615,36 +615,30 @@ pub fn apply_effect(
     state_const: &ShapeConstState,
 ) -> (bool, bool) {
     let old_visibility = state_dyn.visibility;
-    match effect.preset() {
-        Preset::Entr(_, _) => state_dyn.visibility = Visibility::Visible,
-        Preset::Emph(_, _) => {}
-        Preset::Path(_, _) => {}
-        Preset::Exit(_, _) => state_dyn.visibility = Visibility::Hidden,
-    }
     match effect {
         Effect::Path { x, y, .. } => {
             state_dyn.x = state_const.x + *x;
             state_dyn.y = state_const.y + *y;
         }
-        Effect::Appear => {}
-        Effect::Disappear => {}
+        Effect::Appear => state_dyn.visibility = Visibility::Visible,
+        Effect::Disappear => state_dyn.visibility = Visibility::Hidden,
         Effect::SlideIn { .. } => {
+            state_dyn.visibility = Visibility::Visible;
             state_dyn.x = state_const.x;
             state_dyn.y = state_const.y;
         }
         Effect::SlideOut {
             complete, origin, ..
         } => {
-            if !*complete {
-                if let Some((x, y)) = *origin {
-                    state_dyn.x = x;
-                    state_dyn.y = y;
-                } else {
-                    *origin = Some((state_dyn.x, state_dyn.y));
-                }
-            } else {
+            if *complete {
+                state_dyn.visibility = Visibility::Hidden;
                 state_dyn.x = state_const.x;
                 state_dyn.y = state_const.y;
+            } else if let Some((x, y)) = *origin {
+                state_dyn.x = x;
+                state_dyn.y = y;
+            } else {
+                *origin = Some((state_dyn.x, state_dyn.y));
             }
         }
     }

@@ -11,7 +11,8 @@ pub extern "C" fn main() -> Box<Presentation> {
     // let slide = experiments::life(20, 36);
     // let slide = experiments::rule110(60, 60);
     // let slide = experiments::wireworld(20, 40);
-    let slide = experiments::cpu(16);
+    // let slide = experiments::cpu(16);
+    let slide = experiments::brainfuck(65, 10, 16, 6, 3);
     Box::new(Presentation::new(slide, 0., 0.).unwrap())
 }
 
