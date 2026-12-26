@@ -358,8 +358,8 @@ macro_rules! anim {
            let _c = false;
         $( let _c = $c; )?
            let _on = Option::<$crate::Referer>::None;
-        $( let _on = Some($on); )?
-        $s.tl_add($t, $e.into(), _c, _on)
+        $( let _on = Some($on.clone()); )?
+        $s.tl_add($t.clone(), $e.into(), _c, _on)
     }};
 }
 

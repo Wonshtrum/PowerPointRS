@@ -16,7 +16,7 @@ pub enum ClickResult {
 impl ClickResult {
     pub fn unwrap(&self) {
         if let ClickResult::Halt = self {
-            panic!();
+            panic!("Halt");
         }
     }
 }
