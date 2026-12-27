@@ -6,14 +6,14 @@ use powerpointrs::{
 #[no_mangle]
 pub extern "C" fn main() -> Box<Presentation> {
     powerpointrs::host::setup_panic();
-    // let slide = experiments::test();
-    // let slide = experiments::sort();
-    // let slide = experiments::life(20, 36);
-    // let slide = experiments::rule110(60, 60);
-    // let slide = experiments::wireworld(20, 40);
-    // let slide = experiments::cpu(16);
-    let slide = experiments::brainfuck(65, 10, 16, 6, 3);
-    Box::new(Presentation::new(slide, 0., 0.).unwrap())
+    // let s = experiments::test();
+    // let s = experiments::sort();
+    // let s = experiments::life(20, 36);
+    // let s = experiments::rule110(60, 60);
+    // let s = experiments::wireworld(20, 40);
+    // let s = experiments::cpu(16);
+    let s = experiments::brainfuck(65, 10, 16, 6, 3);
+    Box::new(Presentation::new(s.slide, s.target.x, s.target.y).unwrap())
 }
 
 #[no_mangle]

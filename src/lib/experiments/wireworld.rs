@@ -1,4 +1,8 @@
-use crate::{anim, shape, Referer, Slide};
+use crate::{
+    anim,
+    scenario::{Case, Input, Scenario},
+    shape, Area, Referer, Slide,
+};
 
 const W: f32 = 2.0;
 const OX: f32 = W;
@@ -119,7 +123,7 @@ impl Cell {
     }
 }
 
-pub fn wireworld(rows: usize, cols: usize) -> Slide {
+pub fn wireworld(rows: usize, cols: usize) -> Scenario {
     let mut s = Slide::new((cols + 2) as f32 * W, (rows + 2) as f32 * W);
 
     let cells: Vec<Vec<Cell>> = (0..rows)
@@ -130,10 +134,15 @@ pub fn wireworld(rows: usize, cols: usize) -> Slide {
         })
         .collect();
 
-    for i in 0..cols {
-        for j in 0..rows {
+    let mut toggles = vec![];
+    let mut outputs = vec![];
+    for j in 0..rows {
+        for i in 0..cols {
             let cell = &cells[j][i];
             let mut c = 0usize;
+            toggles.push(cell.base);
+            outputs.extend_from_slice(&[cell.head, cell.tail, cell.wire]);
+            cell.on_head(&mut s);
             for di in 0..3 {
                 for dj in 0..3 {
                     if di == 1 && dj == 1 {
@@ -144,7 +153,6 @@ pub fn wireworld(rows: usize, cols: usize) -> Slide {
                     if ni >= 0 && nj >= 0 && ni < cols as isize && nj < rows as isize {
                         let neighbour = &cells[nj as usize][ni as usize];
                         anim!(@s, neighbour.connect[c] => Target(TX, TY), on=cell.head);
-                        cell.on_head(&mut s);
                     }
                     c += 1;
                 }
@@ -168,12 +176,49 @@ pub fn wireworld(rows: usize, cols: usize) -> Slide {
             anim!(@s, cell.head => Target(TX, TY), on=step);
             anim!(@s, cell.tail => Target(TX, TY), on=step);
             anim!(@s, cell.counter[0] => SlideIn, on=step);
-            anim!(@s, cell.delete => Target(0., 0.), on=start);
+            anim!(@s, cell.delete => Target(-W, -W), on=start);
             for connector in cell.connect {
                 anim!(@s, connector => Place, on=start);
             }
         }
     }
 
-    s
+    #[rustfmt::skip]
+    let pattern: &[&str] = &[
+        "       ",
+        "  XO.  ",
+        " .   . ",
+        " .   . ",
+        " .   . ",
+        "  ...  ",
+    ];
+    let mut default = vec![];
+    for j in 0..rows {
+        for i in 0..cols {
+            let n = pattern
+                .get(j)
+                .and_then(|l| l.chars().nth(i))
+                .and_then(|ch| " .XO".find(ch))
+                .unwrap_or(0);
+            default.push(n as u8);
+        }
+    }
+
+    let inputs = toggles
+        .into_iter()
+        .map(|r| Input {
+            at: s.area(r),
+            max: 3,
+        })
+        .collect();
+    Scenario {
+        slide: s,
+        inputs,
+        default: Case(default),
+        outputs,
+        validate: None,
+        target: Area::square(TX, TY, W / 3.),
+        done: None,
+        clicks: 10003,
+    }
 }

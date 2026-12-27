@@ -1,4 +1,8 @@
-use crate::{anim, shape, Referer, Slide};
+use crate::{
+    anim,
+    scenario::{Case, Input, Scenario},
+    shape, Area, Referer, Slide,
+};
 
 const W: f32 = 2.0;
 const OX: f32 = W;
@@ -65,7 +69,7 @@ impl Cell {
     }
 }
 
-pub fn life(rows: usize, cols: usize) -> Slide {
+pub fn life(rows: usize, cols: usize) -> Scenario {
     let mut s = Slide::new((cols + 2) as f32 * W, (rows + 2) as f32 * W);
     let cells: Vec<Vec<Cell>> = (0..rows)
         .map(|j| {
@@ -95,7 +99,15 @@ pub fn life(rows: usize, cols: usize) -> Slide {
         }
     }
 
-    let pattern: [&str; 9] = [
+    let start = shape!(@s, TX, TY, W, W, z=(-1), c=(0, 255, 0));
+    let step = shape!(@s, TX, TY, W, W, z=(2), c=(255, 0, 255));
+    let update = shape!(@s, TX, TY, W, W, z=(1), c=(0, 0, 0), n="UPDATE");
+
+    anim!(@s, start => Disappear, on=start);
+    anim!(@s, update => Disappear, on=update);
+    anim!(@s, update => Appear, on=step);
+
+    let pattern: &[&str] = &[
         "........................O...........",
         "......................O.O...........",
         "............OO......OO............OO",
@@ -106,25 +118,25 @@ pub fn life(rows: usize, cols: usize) -> Slide {
         "...........O...O....................",
         "............OO......................",
     ];
+    let mut toggles = vec![];
+    let mut outputs = vec![];
+    let mut default = vec![];
     let generator = shape!(@s, W, 0., W, W, z=(0), c=(0, 0, 255));
-    for (j, line) in pattern.iter().enumerate() {
-        for (i, ch) in line.chars().enumerate().take(cols) {
-            if ch == 'O' && i < cols && j < rows {
-                anim!(@s, cells[j][i].alive => Appear, on=generator);
+    for j in 0..rows {
+        for i in 0..cols {
+            let cell = &cells[j][i];
+            toggles.push(cell.reset);
+            outputs.push(cell.alive);
+
+            let n = pattern
+                .get(j)
+                .and_then(|l| l.chars().nth(i))
+                .map_or(0, |ch| if ch == 'O' { 1 } else { 0 });
+            default.push(n);
+            if n == 1 {
+                anim!(@s, cell.alive => Appear, on=generator);
             }
-        }
-    }
 
-    let start = shape!(@s, TX, TY, W, W, z=(-1), c=(0, 255, 0));
-    let step = shape!(@s, TX, TY, W, W, z=(2), c=(255, 0, 255));
-    let update = shape!(@s, TX, TY, W, W, z=(1), c=(0, 0, 0), n="UPDATE");
-
-    anim!(@s, start => Disappear, on=start);
-    anim!(@s, update => Disappear, on=update);
-    anim!(@s, update => Appear, on=step);
-
-    for row in &cells {
-        for cell in row {
             anim!(@s, cell.reset => Disappear, on=start);
             for connector in cell.connect {
                 anim!(@s, connector => Disappear, on=start);
@@ -136,5 +148,22 @@ pub fn life(rows: usize, cols: usize) -> Slide {
             anim!(@s, cell.alive => Target(TX, TY), on=step);
         }
     }
-    s
+
+    let inputs = toggles
+        .into_iter()
+        .map(|r| Input {
+            at: s.area(r),
+            max: 1,
+        })
+        .collect();
+    Scenario {
+        slide: s,
+        inputs,
+        default: Case(default),
+        outputs,
+        validate: None,
+        target: Area::square(TX, TY, 1.),
+        done: None,
+        clicks: 100000,
+    }
 }

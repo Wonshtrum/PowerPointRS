@@ -1,4 +1,8 @@
-use crate::{anim, shape, Referer, Slide, Z};
+use crate::{
+    anim,
+    scenario::{Case, Input, Scenario},
+    shape, Area, Referer, Slide, Z,
+};
 
 //=========================================================
 // Constants
@@ -632,7 +636,7 @@ impl Isa {
 // Slide
 
 #[rustfmt::skip]
-pub fn cpu(n_bytes: usize) -> Slide {
+pub fn cpu(n_bytes: usize) -> Scenario {
     let mut slide = Slide::new(150., 60.);
     let s = &mut slide;
 
@@ -905,12 +909,16 @@ pub fn cpu(n_bytes: usize) -> Slide {
         rip,
     };
 
+    let mut toggles = Vec::with_capacity(n_bytes*N_BITS);
+    let mut outputs = vec![];
     // registers X, Y, A
-    let mut regs = Vec::with_capacity(N_REGS);
-    for reg in 0..N_REGS {
-        regs.push(Byte::new(s, &ctx, ox + 3.5 * reg as f32 * W, oy + 3. * W, W, true, true, None, Some(reg)));
-    }
-    let regs: [Byte; N_REGS] = regs.try_into().ok().unwrap();
+    let regs: [Byte; N_REGS] = std::array::from_fn(|reg| {
+        let byte = Byte::new(s, &ctx, ox + 3.5 * reg as f32 * W, oy + 3. * W, W, true, true, None, Some(reg));
+        for (bit, ..) in byte.bits {
+            outputs.push(bit.unwrap());
+        }
+        byte
+    });
 
     // memory
     let r = 32;
@@ -919,7 +927,7 @@ pub fn cpu(n_bytes: usize) -> Slide {
     for addr in 0..n_bytes {
         let i = addr % r;
         let j = addr / r;
-        bytes.push(Byte::new(
+        let byte = Byte::new(
             s,
             &ctx,
             ox + 3. * i as f32 * W,
@@ -929,7 +937,11 @@ pub fn cpu(n_bytes: usize) -> Slide {
             true,
             Some(addr),
             None,
-        ));
+        );
+        for (_, _, _, bit) in byte.bits {
+            toggles.push(bit);
+        }
+        bytes.push(byte);
     }
     for addr in 0..n_bytes {
         let byte = &bytes[addr];
@@ -991,5 +1003,35 @@ pub fn cpu(n_bytes: usize) -> Slide {
     anim!(@s, op_reset => Target(TX, TY));
     anim!(@s, set_0 => Target(TX, TY));
 
-    slide
+    //====================================================================
+    // Simple multiply program by repeated additions
+
+    let program: &[u8] = &[
+        0b1101000, 5, // LDX #
+        0b1101001, 6, // LDY #
+        0b1110000, 8,         // JMP .test
+        0b1000011, // dec Y
+        0b11010,   // add X
+        0b1100001, // test Y
+        0b1110111, 6,         // BNE
+        0b1001000, // KEY
+    ];
+    let mut default = vec![];
+    for byte in program {
+        for j in 0..8 {
+            default.push((byte >> j) & 1);
+        }
+    }
+
+    let inputs = toggles.into_iter().map(|r| Input { at: s.area(r), max: 1 }).collect();
+    Scenario {
+        slide,
+        inputs,
+        default: Case(default),
+        outputs,
+        validate: None,
+        target: Area::square(TX, TY, W/2.),
+        done: None,
+        clicks: 5400,
+    }
 }

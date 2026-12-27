@@ -1,4 +1,8 @@
-use crate::{anim, shape, Referer, Slide};
+use crate::{
+    anim,
+    scenario::{Case, Input, Scenario},
+    shape, Area, Referer, Slide,
+};
 
 const W: f32 = 2.;
 const TX: f32 = 0.;
@@ -47,6 +51,7 @@ impl Word {
 }
 
 struct Cell {
+    cycle: Referer,
     place: Referer,
     next: Referer,
     skip: Referer,
@@ -200,7 +205,7 @@ fn cell(s: &mut Slide, x: f32, y: f32, n_stack: usize) -> Cell {
     anim!(@s, place => Place, on=place);
     anim!(@s, next => Place, on=next);
     anim!(@s, skip => Place, on=skip);
-    Cell { place, next, skip, symbols, stack }
+    Cell { cycle, place, next, skip, symbols, stack }
 }
 
 #[rustfmt::skip]
@@ -225,11 +230,11 @@ fn character(s: &mut Slide, x: f32, y: f32, w: f32, controllers: &[Referer]) -> 
 
 /// `depth` is the maximum nesting of loops
 #[rustfmt::skip]
-pub fn brainfuck(n_cells: usize, n_words: usize, n_chars: usize, n_bits: usize, depth: usize) -> Slide {
+pub fn brainfuck(n_cells: usize, n_words: usize, n_chars: usize, n_bits: usize, depth: usize) -> Scenario {
     assert!(n_cells > 0 && n_words > 0 && n_bits > 0 && depth > 0);
     let n_stack = depth + 1;
     let width = (10. + W*n_cells as f32)
-        .max(50. + 2.*W*n_chars as f32)
+        .max(10. + W*n_chars as f32)
         .max(10. + W*n_words as f32)
         .max(110.) + 2.;
     let mut s = Slide::new(width, TY + W*11.);
@@ -238,17 +243,17 @@ pub fn brainfuck(n_cells: usize, n_words: usize, n_chars: usize, n_bits: usize, 
     let stop = shape!(@s, TX, TY, W, W, z=(4), c=(128, 128, 128), n="STOP", t="#");
     anim!(@s, stop => Place, on=stop);
 
-    let cells = (0..n_cells).map(|x| cell(&mut s, 10. + x as f32*W, TY, n_stack)).collect::<Vec<_>>();
-    let words = (0..n_words).map(|i| word(&mut s, 10. + W*i as f32, 10., n_bits)).collect::<Vec<_>>();
+    let cells = (0..n_cells).map(|i| cell(&mut s, 10. + W*i as f32, TY, n_stack)).collect::<Vec<_>>();
+    let words = (0..n_words).map(|i| word(&mut s, 10. + W*i as f32, 14., n_bits)).collect::<Vec<_>>();
     let char_controllers = (0..n_bits)
-        .map(|i| shape!(@s, 50. + W*i as f32, 10. + 4.*W, W, W, z=(-4), c=(255, 255, 0)))
+        .map(|i| shape!(@s, 10. + W*i as f32, 6. + W, W, W, z=(-4), c=(255, 255, 0)))
         .collect::<Vec<_>>();
     let chars = (0..n_chars)
-        .map(|i| character(&mut s, 50. + W*i as f32*2., 10., W*2., &char_controllers))
+        .map(|i| character(&mut s, 10. + W*i as f32, 6., W, &char_controllers))
         .collect::<Vec<_>>();
 
     let buttons = SYMBOLS.chars().enumerate()
-        .map(|(i, c)| shape!(@s, i as f32*W, 0., W, W, z=(-3), c=(255, 0, 0), t=c))
+        .map(|(i, c)| shape!(@s, W*i as f32, 0., W, W, z=(-3), c=(255, 0, 0), t=c))
         .collect::<Vec<_>>();
     let [inc, dec, left, right, push, pop, out, input] = &buttons[..] else { unreachable!() };
 
@@ -312,7 +317,9 @@ pub fn brainfuck(n_cells: usize, n_words: usize, n_chars: usize, n_bits: usize, 
         anim!(@s, bit => Place, on=reset);
     }
 
+    let mut toggles = vec![];
     for (i, cell) in cells.iter().enumerate() {
+        toggles.push(cell.cycle);
         for (j, symbol) in cell.symbols.iter().enumerate() {
             anim!(@s, symbol => Place, on=symbol);
             if j != POP && j != PUSH {
@@ -395,11 +402,27 @@ pub fn brainfuck(n_cells: usize, n_words: usize, n_chars: usize, n_bits: usize, 
     anim!(@s, words[n_words-1].right => Target(TX, TY), on=start);
     anim!(@s, cells[0].place => Target(TX, TY), on=start);
 
+    let mut default = vec![];
     for (i, program) in PROGRAMS.iter().enumerate() {
         let line = shape!(@s, 10., TY + W*(5 + i) as f32, 100., W, t=program);
         for (cell, c) in cells.iter().zip(program.chars()) {
-            anim!(@s, cell.symbols[SYMBOLS.find(c).unwrap()] => Appear, on=line);
+            let c = SYMBOLS.find(c).unwrap();
+            if i == 0 {
+                default.push(c as u8 + 1);
+            }
+            anim!(@s, cell.symbols[c] => Appear, on=line);
         }
     }
-    s
+
+    let inputs = toggles.into_iter().map(|r| Input { at: s.area(r), max: 7 }).collect();
+    Scenario {
+        slide: s,
+        inputs,
+        default: Case(default),
+        outputs: vec![],
+        validate: None,
+        target: Area::square(TX, TY, W/2.),
+        done: None,
+        clicks: 3100,
+    }
 }

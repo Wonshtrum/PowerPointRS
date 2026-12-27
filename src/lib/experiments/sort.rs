@@ -1,4 +1,4 @@
-use crate::{anim, shape, Referer, Slide};
+use crate::{anim, scenario::Scenario, shape, Area, Referer, Slide};
 
 fn hsl_to_rgb(h: f32, s: f32, l: f32) -> (u8, u8, u8) {
     let h = h % 360.0;
@@ -40,7 +40,7 @@ const W: f32 = 2.;
 const TX: f32 = 0.;
 const TY: f32 = 10.;
 
-pub fn sort() -> Slide {
+pub fn sort() -> Scenario {
     let mut s = Slide::new(80., 60.);
     let ox = 10.;
     let oy = N as f32 + 1.;
@@ -117,5 +117,6 @@ pub fn sort() -> Slide {
     for j in 0..N {
         anim!(@s, values[j].0 => Place, on=shift);
     }
-    s
+
+    Scenario::no_io(s, Area::square(TX, TY, W / 2.), 1000)
 }

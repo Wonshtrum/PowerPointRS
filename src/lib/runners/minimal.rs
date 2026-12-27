@@ -4,7 +4,8 @@ use crate::{
     filters::{Cell, DoubleFilter, Filter, CELL_MASK, CELL_SHIFT},
     render::{CanvasStore, PixelStore},
     runners::{update_iters, ClickResult, Runner, RunnerError},
-    Color, Context, Effect, Shape, ShapeState, Slide,
+    scenario::Observe,
+    Color, Context, Effect, Referer, Shape, ShapeState, Slide,
 };
 
 #[derive(Clone)]
@@ -69,6 +70,8 @@ pub struct Presentation {
     pub trigger_update: Filter,
     pub timeline: MinTimeline,
     pub target: (f32, f32),
+    /// referer of the original slide -> index in this runner
+    pub original: Vec<usize>,
     pub width: f32,
     pub height: f32,
     pub iters: usize,
@@ -94,7 +97,7 @@ impl fmt::Debug for Presentation {
 impl Runner for Presentation {
     type Under = usize;
 
-    fn new(mut slide: Slide, x: f32, y: f32) -> Result<Self, RunnerError> {
+    fn new_raw(mut slide: Slide, x: f32, y: f32) -> Result<Self, RunnerError> {
         let target = (x, y);
         slide.shapes.sort_by_key(|s| s.1.z());
         let total_size = slide.shapes.iter().map(|e| e.1.size()).sum();
@@ -168,6 +171,7 @@ impl Runner for Presentation {
             height: slide.height,
             iters: 0,
             target,
+            original: refs,
         })
     }
 
@@ -189,7 +193,7 @@ impl Runner for Presentation {
                     } else {
                         (state_const.x, state_const.y)
                     };
-                    if x >= sx && y >= sy && x <= sx + state_const.w && y <= sy + state_const.h {
+                    if x >= sx && y >= sy && x < sx + state_const.w && y < sy + state_const.h {
                         update_iters!(self.iters, self.states_const.len() - i);
                         return Some(i);
                     }
@@ -200,8 +204,8 @@ impl Runner for Presentation {
         None
     }
 
-    fn click(&mut self, x: f32, y: f32) -> ClickResult {
-        let (target, context) = match self.under(x, y) {
+    fn run(&mut self, target: Option<usize>) -> ClickResult {
+        let (target, context) = match target {
             Some(referer) => {
                 let context = &mut self.timeline.contexts[referer];
                 if context.animations.is_empty() {
@@ -266,6 +270,17 @@ impl Runner for Presentation {
 
     fn iters(&self) -> usize {
         self.iters
+    }
+}
+
+impl Observe for Presentation {
+    fn is_visible(&self, r: Referer) -> bool {
+        self.states_dyn.get(self.original[r.index()]).0
+    }
+    fn under_referer(&mut self, x: f32, y: f32) -> Option<Referer> {
+        let inner = self.under(x, y)?;
+        let original = self.original.iter().position(|&i| i == inner)?;
+        Some(Referer::Shape(original))
     }
 }
 
@@ -336,7 +351,9 @@ pub fn init_context(
         firsts[target] = false;
     }
     let sequence = cells.into_values().collect::<Vec<_>>();
-    animations.push(sequence);
+    if !sequence.is_empty() {
+        animations.push(sequence);
+    }
     Ok(MinContext {
         head: 0,
         animations,

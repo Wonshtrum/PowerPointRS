@@ -7,6 +7,7 @@ use crate::{
     filters::{Filter, CELL_SHIFT},
     render::{CanvasStore, PixelStore},
     runners::{update_iters, ClickResult, Runner, RunnerError},
+    scenario::Observe,
     Color, Context, Effect, Preset, Referer, Shape, ShapeState, Slide, Timeline,
 };
 
@@ -45,7 +46,7 @@ pub struct ShapeDynState {
 
 impl ShapeDynState {
     pub fn contains(&self, x: f32, y: f32) -> bool {
-        x >= self.x && y >= self.y && x <= self.x + self.w && y <= self.y + self.h
+        x >= self.x && y >= self.y && x < self.x + self.w && y < self.y + self.h
     }
 
     pub fn is_visible(&self) -> bool {
@@ -103,6 +104,8 @@ pub struct Presentation<H: HitTest> {
     pub text_data: Vec<u8>,
     pub trigger_update: Vec<bool>,
     pub referers: Vec<Referer>,
+    /// referer of the original slide -> referer in this runner
+    pub original: Vec<Referer>,
     pub timeline: Timeline,
     pub width: f32,
     pub height: f32,
@@ -258,6 +261,7 @@ impl<H: HitTest> Presentation<H> {
             text_data: text_data.into_bytes(),
             trigger_update,
             referers: shapes_groups,
+            original: refs,
             width: slide.width,
             height: slide.height,
             iters: 0,
@@ -327,7 +331,7 @@ impl<H: HitTest> Presentation<H> {
 impl Runner for Presentation<Raw> {
     type Under = Referer;
 
-    fn new(slide: Slide, _x: f32, _y: f32) -> Result<Self, RunnerError> {
+    fn new_raw(slide: Slide, _x: f32, _y: f32) -> Result<Self, RunnerError> {
         Self::common_new(slide)
     }
 
@@ -347,12 +351,12 @@ impl Runner for Presentation<Raw> {
         self.iters
     }
 
-    fn click(&mut self, x: f32, y: f32) -> ClickResult {
+    fn run(&mut self, target: Option<Referer>) -> ClickResult {
         self.cache_data.update = true;
         self.cache_data.start = 0;
         self.cache_data.end = self.states_dyn.len() - 1;
 
-        let (target, context) = match self.under(x, y) {
+        let (target, context) = match target {
             Some(referer) => {
                 let context = &mut self.timeline.contexts[referer.index()];
                 if context.animations.is_empty() {
@@ -397,7 +401,7 @@ impl Runner for Presentation<Raw> {
 impl Runner for Presentation<Cached> {
     type Under = Referer;
 
-    fn new(slide: Slide, _x: f32, _y: f32) -> Result<Self, RunnerError> {
+    fn new_raw(slide: Slide, _x: f32, _y: f32) -> Result<Self, RunnerError> {
         Self::common_new(slide)
     }
 
@@ -419,7 +423,7 @@ impl Runner for Presentation<Cached> {
         } else {
             self.states_dyn.len()
         };
-        for (index, state) in self.states_dyn.iter().enumerate().take(start_index).rev() {
+        for (index, state) in self.states_dyn[..start_index].iter().enumerate().rev() {
             if state.is_visible() && state.contains(x, y) {
                 update_iters!(self.iters, start_index - index);
                 self.cache_hit = CacheHit { x, y, index };
@@ -431,8 +435,8 @@ impl Runner for Presentation<Cached> {
         None
     }
 
-    fn click(&mut self, x: f32, y: f32) -> ClickResult {
-        let (target, context) = match self.under(x, y) {
+    fn run(&mut self, target: Option<Referer>) -> ClickResult {
+        let (target, context) = match target {
             Some(referer) => {
                 let context = &mut self.timeline.contexts[referer.index()];
                 if context.animations.is_empty() {
@@ -501,7 +505,7 @@ impl Runner for Presentation<Cached> {
 impl Runner for Presentation<Filtered> {
     type Under = Referer;
 
-    fn new(slide: Slide, x: f32, y: f32) -> Result<Self, RunnerError> {
+    fn new_raw(slide: Slide, x: f32, y: f32) -> Result<Self, RunnerError> {
         let mut p = Self::common_new(slide)?;
         p.update_filter(x, y);
         Ok(p)
@@ -531,8 +535,8 @@ impl Runner for Presentation<Filtered> {
         i.map(|index| self.referers[index])
     }
 
-    fn click(&mut self, x: f32, y: f32) -> ClickResult {
-        let (target, context) = match self.under(x, y) {
+    fn run(&mut self, target: Option<Referer>) -> ClickResult {
+        let (target, context) = match target {
             Some(referer) => {
                 let context = &mut self.timeline.contexts[referer.index()];
                 if context.animations.is_empty() {
@@ -606,6 +610,20 @@ impl Presentation<Filtered> {
                 self.h.filter.unset(i);
             }
         }
+    }
+}
+
+impl<H: HitTest> Observe for Presentation<H>
+where
+    Self: Runner<Under = Referer>,
+{
+    fn is_visible(&self, r: Referer) -> bool {
+        self.states_dyn[self.original[r.index()].index()].is_visible()
+    }
+    fn under_referer(&mut self, x: f32, y: f32) -> Option<Referer> {
+        let inner = self.under(x, y)?.index();
+        let original = self.original.iter().position(|r| r.index() == inner)?;
+        Some(Referer::Shape(original))
     }
 }
 

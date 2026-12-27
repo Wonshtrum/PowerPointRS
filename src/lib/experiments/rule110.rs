@@ -1,4 +1,8 @@
-use crate::{anim, shape, z, Referer, Slide, Z};
+use crate::{
+    anim,
+    scenario::{Case, Input, Scenario},
+    shape, z, Area, Referer, Slide, Z,
+};
 
 struct Cell {
     main: Referer,
@@ -33,7 +37,7 @@ const TX: f32 = 0.;
 const TY: f32 = 20.;
 
 #[rustfmt::skip]
-pub fn rule110(rows: usize, cols: usize) -> Slide {
+pub fn rule110(rows: usize, cols: usize) -> Scenario {
     let mut s = Slide::new(cols as f32 * W_CELL + 60., rows as f32 * W_CELL + 20.);
     let matrix = (0..N_GROUP)
         .map(|y| y as f32)
@@ -72,12 +76,15 @@ pub fn rule110(rows: usize, cols: usize) -> Slide {
         }
     }
     let mut controlers = vec![];
+    let mut toggles = vec![];
+    let mut outputs = vec![];
     for i in 0..N_M {
-        let s0 = shape!(@s,(N_GROUP+i+1) as f32*(W+1.), 0., W, W, z=(-1-(N_M as isize)), c=(200, 200, 200), t=" 0");
-        let s1 = shape!(@s,(N_GROUP+i+1) as f32*(W+1.), 0., W, W, z=(-1-(N_M as isize)), c=(200, 0, 0), t=" 1");
-        let s2 = shape!(@s,(N_GROUP+i+1) as f32*(W+1.), W, W, W);
+        let s0 = shape!(@s, (N_GROUP+i+1) as f32*(W+1.), 0., W, W, z=(-1-(N_M as isize)), c=(200, 200, 200), t=" 0");
+        let s1 = shape!(@s, (N_GROUP+i+1) as f32*(W+1.), 0., W, W, z=(-1-(N_M as isize)), c=(200, 0, 0), t=" 1");
+        let s2 = shape!(@s, (N_GROUP+i+1) as f32*(W+1.), W, W, W);
         controlers.push(s0);
         controlers.push(s1);
+        toggles.push(s2);
         anim!(@s, s0 => Disappear, on=s2);
         anim!(@s, s0 => Appear, c=true, on=s2);
         anim!(@s, zero => Appear, on=s0);
@@ -105,9 +112,7 @@ pub fn rule110(rows: usize, cols: usize) -> Slide {
         .map(|x| {
             (0..rows)
                 .map(|y| (y, y as f32))
-                .map(|(y, yf)| {
-                    Cell::new(&mut s, ox-x*(W_CELL+D), oy+yf*(W_CELL+D), W_CELL, z!(1+rows-y), y==0, y==rows-1)
-                })
+                .map(|(y, yf)| Cell::new(&mut s, ox-x*(W_CELL+D), oy+yf*(W_CELL+D), W_CELL, z!(1+rows-y), y==0, y==rows-1))
                 .collect::<Vec<_>>()
         })
         .collect::<Vec<_>>();
@@ -119,6 +124,7 @@ pub fn rule110(rows: usize, cols: usize) -> Slide {
         }
         for x in 0..cols {
             let cell = &cells[x][y];
+            outputs.push(cell.main);
             anim!(@s, cell.main => Disappear);
             if x > 0 {
                 anim!(@s, matrix[x%N_GROUP][0] => Disappear, on=cell.main);
@@ -126,6 +132,7 @@ pub fn rule110(rows: usize, cols: usize) -> Slide {
             anim!(@s, matrix[(x+1)%N_GROUP][1] => Disappear, on=cell.main);
             anim!(@s, matrix[(x+2)%N_GROUP][2] => Disappear, on=cell.main);
             if y == 0 {
+                toggles.push(cell.reset);
                 anim!(@s, cell.main => Disappear, c=true, on=cell.reset);
             } else {
                 anim!(@s, cell.reset => Disappear, on=cell.reset);
@@ -155,5 +162,34 @@ pub fn rule110(rows: usize, cols: usize) -> Slide {
         }
     }
 
-    s
+    let validate = move |case: &Case, out: &[bool]| {
+        let (rules, init) = case.0.split_at(8);
+        let mut row: Vec<bool> = init.iter().map(|&n| n == 1).collect();
+        for y in 0..rows {
+            for x in 0..cols {
+                if out[y * cols + x] != row[x] {
+                    return Err(format!("cell (row {y}, col {x}) should be {}", row[x]));
+                }
+            }
+            let get = |x: Option<usize>| x.and_then(|x| row.get(x)).map_or(0, |&b| b as usize);
+            row = (0..cols)
+                .map(|x| rules[7 - (get(x.checked_sub(1)) | get(Some(x)) << 1 | get(Some(x + 1)) << 2)] == 1)
+                .collect();
+        }
+        Ok(())
+    };
+
+    let inputs = toggles.into_iter().map(|r| Input { at: s.area(r), max: 1 }).collect();
+    Scenario {
+        slide: s,
+        inputs,
+        // rule 110, one live cell on the right
+        default: Case(vec![0, 1, 1, 0, 1, 1, 1, 0, 1]),
+        outputs,
+        validate: Some(Box::new(validate)),
+
+        target: Area::square(TX, TY, 1.),
+        done: Some(stop),
+        clicks: rows * (cols * 8 + 10),
+    }
 }

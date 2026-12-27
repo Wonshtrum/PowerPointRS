@@ -1,13 +1,16 @@
 pub mod basic;
 pub mod minimal;
+//pub mod machine;
 
 use crate::{
     render::{Canvas, CanvasStore, CharTerm, PixelStore},
-    Color, Slide,
+    scenario::Observe,
+    Color, Referer, Slide,
 };
 
 pub type RunnerError = &'static str;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ClickResult {
     Halt,
     Update,
@@ -34,14 +37,26 @@ pub trait DynRunner {
     fn render_flat(&self, scale: f32, background: Color) -> Canvas<Color>;
     fn render_term(&self, scale: f32, background: Color) -> Canvas<CharTerm<Color>>;
     fn iters(&self) -> usize;
+    fn is_visible(&self, referer: Referer) -> bool;
+    fn under(&mut self, x: f32, y: f32) -> Option<Referer>;
 }
 
 pub trait Runner: Sized {
     type Under;
 
-    fn new(slide: Slide, x: f32, y: f32) -> Result<Self, RunnerError>;
-    fn click(&mut self, x: f32, y: f32) -> ClickResult;
+    fn new_raw(slide: Slide, x: f32, y: f32) -> Result<Self, RunnerError>;
+    fn new(slide: Slide, x: f32, y: f32) -> Result<Self, RunnerError> {
+        let mut s = Self::new_raw(slide, x, y)?;
+        // run the first sequence from main which doesn't wait for a click
+        _ = s.run(None);
+        Ok(s)
+    }
     fn under(&mut self, x: f32, y: f32) -> Option<Self::Under>;
+    fn run(&mut self, target: Option<Self::Under>) -> ClickResult;
+    fn click(&mut self, x: f32, y: f32) -> ClickResult {
+        let under = self.under(x, y);
+        self.run(under)
+    }
     fn render<P: PixelStore<Brush = Color>, C: CanvasStore<P>>(
         &self,
         scale: f32,
@@ -58,19 +73,37 @@ pub trait Runner: Sized {
     }
 }
 
-impl<T: Runner> DynRunner for T {
+impl<T: Runner + Observe> DynRunner for T {
     fn click(&mut self, x: f32, y: f32) -> ClickResult {
-        self.click(x, y)
+        Runner::click(self, x, y)
     }
     fn render_flat(&self, scale: f32, background: Color) -> Canvas<Color> {
-        self.render_flat(scale, background)
+        Runner::render_flat(self, scale, background)
     }
     fn render_term(&self, scale: f32, background: Color) -> Canvas<CharTerm<Color>> {
-        self.render_term(scale, background)
+        Runner::render_term(self, scale, background)
     }
     fn iters(&self) -> usize {
-        self.iters()
+        Runner::iters(self)
     }
+    fn is_visible(&self, referer: Referer) -> bool {
+        Observe::is_visible(self, referer)
+    }
+    fn under(&mut self, x: f32, y: f32) -> Option<Referer> {
+        Observe::under_referer(self, x, y)
+    }
+}
+
+pub fn checksum(runner: &dyn DynRunner) -> u64 {
+    // FNV-1a over the final frame
+    let canvas = runner.render_flat(1., Color::WHITE);
+    let mut h = 0xcbf29ce484222325u64;
+    for p in &canvas.pixels {
+        for b in [p.r, p.g, p.b] {
+            h = (h ^ b as u64).wrapping_mul(0x100000001b3);
+        }
+    }
+    h
 }
 
 #[macro_export]
@@ -93,7 +126,7 @@ pub type Builder = fn(Slide, (f32, f32)) -> Result<Box<dyn DynRunner>, RunnerErr
 
 pub fn all() -> Vec<(&'static str, Builder)> {
     use basic::{PresentationCached, PresentationFiltered, PresentationRaw};
-    fn b<R: Runner + 'static>(
+    fn b<R: DynRunner + 'static>(
         r: Result<R, RunnerError>,
     ) -> Result<Box<dyn DynRunner>, RunnerError> {
         Ok(Box::new(r?))

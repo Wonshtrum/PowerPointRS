@@ -1,6 +1,6 @@
-use crate::{anim, console, shape, z, Shape, Slide};
+use crate::{anim, console, scenario::Scenario, shape, z, Area, Shape, Slide};
 
-pub fn test() -> Slide {
+pub fn test() -> Scenario {
     let mut slide = Slide::new(40., 30.);
     let r0 = shape!(@slide, 1, 1, 1, 1, z=(1), c=(255, 0, 0));
     let r1 = shape!(@slide, 2, 2, 2, 2, z=(2), c=(0, 255, 0));
@@ -33,5 +33,5 @@ pub fn test() -> Slide {
     anim!(@slide, r3 => Disappear, on=r3);
     anim!(@slide, r3 => Target(0., 0.), on=r3);
 
-    slide
+    Scenario::no_io(slide, Area::EMPTY, 1000)
 }

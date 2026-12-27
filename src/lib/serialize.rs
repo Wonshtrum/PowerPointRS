@@ -1,5 +1,5 @@
 use crate::xmlgen::Node;
-use crate::{Animation, Color, Context, Direction, Effect, Preset, Referer, Shape, Slide};
+use crate::{Animation, Area, Color, Context, Direction, Effect, Preset, Referer, Shape, Slide};
 
 pub fn to_emu(x: f32) -> String {
     // EMU / drawingml coordinates are integers.
@@ -131,7 +131,7 @@ fn build_shape(ctx: &mut Ctx, parent: &mut Node, id: usize, shape: &Shape) {
             );
         }
         Shape::Group { name, shapes, .. } => {
-            let (x, y, w, h) = shape.bbox();
+            let Area { x, y, w, h } = shape.area();
             let default_name;
             let display_name = if name.is_empty() {
                 default_name = format!("Group {id}");

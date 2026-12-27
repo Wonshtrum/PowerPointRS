@@ -1,5 +1,6 @@
 #![allow(clippy::match_like_matches_macro)]
 #![allow(clippy::single_match)]
+#![allow(clippy::identity_op)]
 
 use std::{fmt, io::BufRead};
 
@@ -8,6 +9,7 @@ pub mod filters;
 pub mod host;
 pub mod render;
 pub mod runners;
+pub mod scenario;
 
 #[cfg(feature = "pptx_format")]
 pub mod boilerplate;
@@ -42,6 +44,8 @@ impl Color {
     pub const RED: Self = Self::from_u32(0xFF0000);
     pub const GREEN: Self = Self::from_u32(0x00FF00);
     pub const BLUE: Self = Self::from_u32(0x0000FF);
+    pub const WRONG: Self = Self::new(255, 200, 200);
+
     pub const fn new(r: u8, g: u8, b: u8) -> Self {
         Self { r, g, b }
     }
@@ -81,10 +85,34 @@ impl fmt::Debug for ShapeState {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Z(pub isize, pub isize, pub isize);
 
-#[derive(Clone, Debug)]
+#[derive(Debug, Clone, Copy)]
+pub struct Area {
+    pub x: f32,
+    pub y: f32,
+    pub w: f32,
+    pub h: f32,
+}
+impl Area {
+    const EMPTY: Self = Self::new(0., 0., 0., 0.);
+
+    pub const fn new(x: f32, y: f32, w: f32, h: f32) -> Self {
+        Self { x, y, w, h }
+    }
+    pub fn square(x: f32, y: f32, s: f32) -> Self {
+        Self { x, y, w: s, h: s }
+    }
+    pub fn top_left(&self) -> (f32, f32) {
+        (self.x, self.y)
+    }
+    pub fn center(&self) -> (f32, f32) {
+        (self.x + self.w / 2., self.y + self.h / 2.)
+    }
+}
+
+#[derive(Debug, Clone)]
 pub enum Shape {
     Shape {
         z: Z,
@@ -121,25 +149,30 @@ impl Shape {
     }
 
     /// Bounding box (x, y, w, h) of a shape, recursing into groups.
-    pub fn bbox(&self) -> (f32, f32, f32, f32) {
+    pub fn area(&self) -> Area {
         match self {
-            Shape::Shape { state, .. } => (state.x, state.y, state.w, state.h),
+            Shape::Shape { state, .. } => Area {
+                x: state.x,
+                y: state.y,
+                w: state.w,
+                h: state.h,
+            },
             Shape::Group { shapes, .. } => {
                 let mut min_x = f32::INFINITY;
                 let mut min_y = f32::INFINITY;
                 let mut max_x = f32::NEG_INFINITY;
                 let mut max_y = f32::NEG_INFINITY;
                 for shape in shapes {
-                    let (x, y, w, h) = shape.bbox();
+                    let Area { x, y, w, h } = shape.area();
                     min_x = min_x.min(x);
                     min_y = min_y.min(y);
                     max_x = max_x.max(x + w);
                     max_y = max_y.max(y + h);
                 }
                 if shapes.is_empty() {
-                    (0., 0., 0., 0.)
+                    Area::EMPTY
                 } else {
-                    (min_x, min_y, max_x - min_x, max_y - min_y)
+                    Area::new(min_x, min_y, max_x - min_x, max_y - min_y)
                 }
             }
         }
@@ -192,7 +225,7 @@ macro_rules! shape {
 //=========================================================
 // Animation
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Referer {
     Shape(usize),
     Group(usize, usize),
@@ -242,7 +275,7 @@ pub enum Preset {
     Exit(u8, u8),
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Debug, Clone, Copy)]
 pub enum Direction {
     Up,
     Down,
@@ -250,7 +283,7 @@ pub enum Direction {
     Left,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Debug, Clone)]
 pub enum Effect {
     Appear,
     Disappear,
@@ -289,7 +322,7 @@ impl Effect {
     }
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Debug, Clone, Copy)]
 pub enum MacroEffect {
     Appear,
     Disappear,
@@ -341,7 +374,7 @@ impl From<MacroEffect> for Effect {
     }
 }
 
-#[derive(Clone, Debug)]
+#[derive(Debug, Clone)]
 pub struct Animation {
     pub target: Referer,
     pub click: bool,
@@ -366,14 +399,14 @@ macro_rules! anim {
 //=========================================================
 // Timeline
 
-#[derive(Clone, Default, Debug)]
+#[derive(Debug, Clone, Default)]
 pub struct Context {
     pub prio: usize,
     pub head: usize,
     pub animations: Vec<Animation>,
 }
 
-#[derive(Clone, Default, Debug)]
+#[derive(Debug, Clone, Default)]
 pub struct Timeline {
     pub prio: usize,
     pub main_context: Context,
@@ -417,7 +450,7 @@ impl Timeline {
 //=========================================================
 // Slide
 
-#[derive(Clone, Debug)]
+#[derive(Debug, Clone)]
 pub struct Slide {
     /// list of shapes in any order as long as they are paired with their initial referer
     pub shapes: Vec<(usize, Shape)>,
@@ -440,6 +473,23 @@ impl Slide {
         let id = self.shapes.len();
         self.shapes.push((id, shape));
         Referer::Shape(id)
+    }
+
+    pub fn shape(&self, referer: Referer) -> &Shape {
+        let id = referer.index();
+        if let Some((i, s)) = self.shapes.get(id) {
+            if *i == id {
+                return s;
+            }
+        }
+        self.shapes
+            .iter()
+            .find_map(|(i, s)| (*i == referer.index()).then_some(s))
+            .unwrap()
+    }
+
+    pub fn area(&self, referer: Referer) -> Area {
+        self.shape(referer).area()
     }
 
     pub fn tl_add(&mut self, target: Referer, effect: Effect, click: bool, on: Option<Referer>) {
