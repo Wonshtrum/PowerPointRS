@@ -1,25 +1,53 @@
 <!DOCTYPE html>
 <html>
 	<head>
-		<style>
-			body {
-				margin: 0;
-				background: #000000;
-			}
-			h1 {
-				color: #FFFFFF;
-			}
-			#canvas {
-				width: 800px;
-				height: 600px;
-				background: #FFFFFF;
-				image-rendering: pixelated;
-			}
-		</style>
+		<meta charset="utf-8">
+		<meta name="viewport" content="width=device-width, initial-scale=1">
+		<title>PPT.RS</title>
+		<link rel="stylesheet" href="style.css">
 	</head>
 	<body>
-		<h1>PPT.RS</h2>
-		<canvas id="canvas">
+		<main>
+			<h1>PPT.RS</h1>
+
+			<p>This is a PowerPoint slide running as a program. A click plays animations that move shapes, reveal and hide them.
+			Once the initial state is set, the computation can be run by repeatedly clicking at a fixed location.
+			Everything behaves like it would in Microsoft PowerPoint.
+			All the slides you see here can be serialized and run as an Office presentation (although much slower).</p>
+
+			<p>The overlay guides highlight:</p>
+			<ul>
+				<li>in <span class="input">blue</span> the parts intented as inputs</li>
+				<li>in <span class="target">green</span> the point to click again and again to run (called the <i>target</i>)</li>
+			</ul>
+			<p>The guides also show how to setup an example case by marking each input with how many times to click it.
+			It is only an example and all inputs can be clicked any number of times.
+			<b>Load example</b> automatically clicks all remaining example inputs. <b>Run</b> clicks the <i>target</i> contnuously as fast as possible.
+			Holding left click down continuously click (up to 1000 times per frame).</p>
+			
+			<h2>Current slide</h2>
+			<p id="text"></p>
+
+			<div id="controls">
+				<select id="family" aria-label="Experiment">
+					<option value="0">Bubble sort</option>
+					<option value="1">Rule110</option>
+					<option value="2">Game of life</option>
+					<option value="3">Wireworld</option>
+					<option value="4">CPU</option>
+					<option value="5">Brainfuck</option>
+				</select>
+				<button id="example">Load example</button>
+				<button id="run">Run</button>
+				<button id="reset">Reset</button>
+				<label><input type="checkbox" id="show" checked> Guides</label>
+			</div>
+
+			<div id="stage">
+				<canvas id="canvas"></canvas>
+				<canvas id="guides"></canvas>
+			</div>
+		</main>
 		<script src="js/fs.js"></script>
 		<script src="js/main.js"></script>
 	</body>

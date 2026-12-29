@@ -1,0 +1,48 @@
+body {
+	margin: 0;
+	background: #0d0f14;
+	color: #d8dbe2;
+	font: 16px/1.5 sans-serif;
+}
+main {
+	margin: 0 auto;
+	padding: 16px 48px 48px;
+	max-width: 1200px;
+}
+
+.input { color: #0099ff; }
+.target { color: #00ff00; }
+
+#controls {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+	align-items: center;
+	margin-bottom: 40px;
+}
+button, select {
+	font: inherit; color: inherit;
+	background: #1b1f29;
+	border: 1px solid #343a4a;
+	border-radius: 6px;
+	padding: 4px 12px;
+	cursor: pointer;
+}
+button:hover:enabled, select:hover { border-color: #0066cc; }
+
+#stage {
+	position: relative;
+	display: inline-block;
+}
+#canvas {
+	image-rendering: pixelated;
+	display: block;
+}
+#guides {
+	position: absolute;
+	left: -40px;
+	top: -40px;
+	width: calc(100% + 80px);
+	height: calc(100% + 80px);
+	pointer-events: none;
+}

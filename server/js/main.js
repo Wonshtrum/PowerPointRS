@@ -1,3 +1,5 @@
+"use strict";
+
 function unimplemented(name) {
     return () => console.log(name)
 }
@@ -25,17 +27,59 @@ let presentation;
 let subdata_ptr;
 let subdata_slice;
 let instances;
+let markers;
+let running = false;
+let started = false;
 
 const DYNAMIC = 0;
 const CONSTANT = 1;
 const TEXT = 2;
-const FLOAT_SIZE = 4;
+const MARKER = 3;
 
+const FLOAT_SIZE = 4;
 let WIDTH = 120;
 let HEIGHT = 90;
 const SIDE = 4;
 const SCALE = 2;
 const TEXT_W = 256;
+
+const canvas = document.getElementById("canvas");
+const guides = document.getElementById("guides");
+const select = document.getElementById("family");
+const example = document.getElementById("example");
+const reset = document.getElementById("reset");
+const show = document.getElementById("show");
+const run = document.getElementById("run");
+
+const TEXTS = [
+    "This slide runs a bubble sort on a list in reverse order. "
+        + "The sequence is not baked in: the animations probe the sizes of the shapes to compare them, "
+        + "so they can be edited in PowerPoint without touching the animations.",
+    "This slide runs an elementary cellular automaton: a row of cells, each 0 or 1, where the next state of a cell "
+        + "depends on itself and its two neighbours. That makes 8 possible neighbourhoods, and choosing "
+        + "the outcome of each one gives a rule. You can chose both the rule and the first generation. "
+	+ "The example is rule 110 with a single alive cell on the right.",
+    "This slide runs Conway's Game of Life. You can click on any cell to toggle its state. "
+	+ "You can kill cells while it is running."
+	+ "The example is a glider gun.",
+    "This slide runs the Wireworld cellular automaton. You can click on any cell to toggle its state. "
+	+ "You can create wires as it is running. "
+	+ "The example is a loop.",
+    "This slide runs an 8-bit CPU inspired by the 6502, with 3 registers (X, Y, A) and 16 bytes of memory. "
+	+ "You can click on: <ul>"
+	+ "<li>the <i>target</i> (once) to reveal the unset lines (in red)"
+	+ "<li>any RAM bit set or unset lines (in green and red respectively)</li>"
+	+ "<li>any register bit set or unset lines"
+	+ "<li>any ISA mnemonic (in red) to get the corresponding opcode in register A"
+	+ "</ul>The example program multiplies 5 by 6 through repeated addition.",
+    "This slide runs a Brainfuck editor and interpreter. "
+	+ "You can click on the cells of the tape to cycle the symbols and write a small program, then see it run. "
+	+ "The example program prints HELLO WORLD.",
+];
+
+const FAMILY = Math.min(Math.max(parseInt(location.hash.slice(1)) || 0, 0), TEXTS.length - 1);
+select.value = FAMILY;
+document.getElementById("text").innerHTML = TEXTS[FAMILY];
 
 //=========================================================
 // wasm
@@ -60,17 +104,18 @@ async function init() {
     });
 
     let start = Date.now();
-    presentation = wasm.instance.exports.main();
+    presentation = wasm.instance.exports.main(FAMILY);
     let end = Date.now();
     console.log(presentation, (end - start) / 1000);
 
     vb_data_dyn = get_data(DYNAMIC);
     vb_data_const = get_data(CONSTANT);
     text_data = get_data(TEXT);
+    markers = get_data(MARKER);
 
     subdata_ptr = wasm.instance.exports.get_subdata_slice(presentation);
     subdata_slice = get_memory_u32(subdata_ptr, 3);
-    instances = subdata_slice[2];
+    instances = subdata_slice[2] + 1;
 
     WIDTH = wasm.instance.exports.get_width(presentation);
     HEIGHT = wasm.instance.exports.get_height(presentation);
@@ -95,13 +140,24 @@ function get_data(index) {
         let msg = new TextDecoder().decode(buf);
         console.log(msg);
         data = Uint8Array.from(buf);
+    } else if (index === MARKER) {
+        let buf = get_memory_f32(ptr, size * 5);
+        let bytes = new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength);
+        data = Array.from({ length: size }, (_, i) => {
+            let [x, y, w, h] = buf.slice(i * 5, i * 5 + 4);
+            return { x, y, w, h,
+                n: bytes[(i * 5 + 4) * FLOAT_SIZE],
+                max: bytes[(i * 5 + 4) * FLOAT_SIZE + 1],
+            };
+        })
     }
     console.log(data);
     return data;
 }
 
 function click(x, y, n = 1) {
-    wasm.instance.exports.click(presentation, x, y, n);
+    let res = wasm.instance.exports.click(presentation, x, y, n);
+    clickSound(res === 2);
 }
 
 function display() {
@@ -254,7 +310,6 @@ function upload_binary_texture(unit, width, height, data) {
 //=========================================================
 // webgl
 
-let canvas = document.getElementById("canvas");
 let gl = canvas.getContext("webgl2", { premultipliedAlpha: false });
 let vbo_dyn;
 
@@ -438,12 +493,131 @@ function update() {
 }
 
 //=========================================================
+// guides
+
+function active(x, y) {
+    if (!show.checked) return null;
+    let best = null, distance = 1;
+    for (const m of markers) {
+        let dx = Math.abs(x - m.x - m.w/2) - m.w/2;
+        let dy = Math.abs(y - m.y - m.h/2) - m.h/2;
+        let d = Math.hypot(Math.max(dx, 0), Math.max(dy, 0)) + Math.min(Math.max(dx, dy), 0);
+        if (d < distance) {
+            best = m;
+            distance = d;
+        }
+    }
+    return best;
+}
+
+function snap(x, y) {
+    const m = active(x, y);
+    if (m && m.max > 0) m.n = (m.n + m.max) % (m.max + 1);
+    return m ? point(m) : [x, y];
+}
+
+function point(m) {
+    return [m.x + m.w/2, m.y + m.h/2];
+}
+
+function draw_guides(time) {
+    const rect = canvas.getBoundingClientRect();
+    const dpr = window.devicePixelRatio || 1;
+    // room around the slide, so that squares on its edges are not cut
+    const pad = 40;
+    const width = Math.round((rect.width + 2 * pad) * dpr);
+    const height = Math.round((rect.height + 2 * pad) * dpr);
+    if (guides.width !== width || guides.height !== height) {
+        guides.width = width;
+        guides.height = height;
+    }
+    const ctx = guides.getContext("2d");
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, width, height);
+
+    if (!show.checked) return;
+
+    const unit = rect.width / WIDTH;
+    const pulse = (Math.sin(time / 300) + 1) / 2;
+    const current = pointer.hover && active(pointer.x, pointer.y);
+    canvas.style.cursor = current ? "pointer" : "default";
+    markers.forEach((m, i) => {
+        const on = m === current;
+        const setup = m.n > 0 || i === 0;
+        const [x, y, w, h] = [m.x * unit, m.y * unit, m.w * unit, m.h * unit];
+        const color = m.max === 0 ? "#00ff00" : "#0099ff";
+        ctx.strokeStyle = ctx.fillStyle = color;
+	const e = on ? 2 : 0;
+        ctx.globalAlpha = on || setup ? 1 : 0.6;
+        ctx.lineWidth = 2 + pulse;
+        ctx.shadowColor = color;
+        ctx.shadowBlur = on ? 12 : 0;
+        ctx.strokeRect(pad + x - e, pad + y - e, w + 2*e, h + 2*e);
+        if (setup) {
+            ctx.globalAlpha = 0.45;
+            ctx.fillRect(pad + x - e, pad + y - e, w + 2*e, h+2*e);
+            ctx.globalAlpha = 1;
+            ctx.font = `bold ${Math.min(h,w)}px sans-serif`;
+            if (m.n > 0) ctx.fillText(m.n, pad + x + 2, pad + y + h - 3);
+        }
+        if (i === 0) {
+            const tip = pad + x - 4 - 6 * pulse;
+            const cy = pad + y + h / 2;
+            ctx.globalAlpha = 1;
+            ctx.beginPath();
+            ctx.moveTo(tip, cy);
+            ctx.lineTo(tip - 14, cy - 9);
+            ctx.lineTo(tip - 14, cy + 9);
+            ctx.fill();
+        }
+    });
+    ctx.globalAlpha = 1;
+    ctx.shadowBlur = 0;
+}
+
+//=========================================================
+// audio
+
+let audioCtx, clickBuffer;
+
+function makeClick(ctx) {
+    const rate = ctx.sampleRate;
+    const buffer = ctx.createBuffer(1, Math.ceil(rate * 0.05), rate);
+    const data = buffer.getChannelData(0);
+
+    for (let i = 0; i < data.length; i++) {
+        const t = i / rate;
+        const attack = Math.min(1, t / 0.005);
+        const snap = Math.sin(2 * Math.PI * 1200 * t) * Math.exp(-t / 0.003) * 0.5;
+        data[i] = attack * snap;
+    }
+    return buffer;
+}
+
+function clickSound(halt = false) {
+    audioCtx ??= new AudioContext();
+    if (audioCtx.state === "suspended") audioCtx.resume();
+    clickBuffer ??= makeClick(audioCtx);
+
+    const source = audioCtx.createBufferSource();
+    const gain = audioCtx.createGain();
+
+    source.buffer = clickBuffer;
+    source.playbackRate.value = (halt ? 0.2 : 0.97) + Math.random() * 0.06;
+    gain.gain.value = halt ? 0.8 : 0.05;
+
+    source.connect(gain).connect(audioCtx.destination);
+    source.start();
+}
+
+//=========================================================
 // inputs
 
 let pointer = {
     x: null,
     y: null,
-    held: null,
+    held: false,
+    hover: false,
 }
 
 function to_presentation(e) {
@@ -463,32 +637,53 @@ function init_input() {
         pointer.x = x;
         pointer.y = y;
         if (e.button === 0) {
-            click(pointer.x, pointer.y);
+            const [x, y] = snap(pointer.x, pointer.y);
+            click(x, y);
         } else if (e.button === 2) {
             pointer.held = true;
         }
     });
 
     canvas.addEventListener("pointermove", e => {
-        if (pointer.held) {
-            let [x, y] = to_presentation(e);
-            pointer.x = x;
-            pointer.y = y;
-        }
+        let [x, y] = to_presentation(e);
+        pointer.x = x;
+        pointer.y = y;
+        pointer.hover = true;
     });
 
-    const release = e => {
-        if (e.button === 2 || e.type === "pointercancel") pointer.held = false;
-    };
-    canvas.addEventListener("pointerup", release);
-    canvas.addEventListener("pointercancel", release);
-
+    canvas.addEventListener("pointerleave", () => { pointer.hover = false; });
+    canvas.addEventListener("pointercancel", () => { pointer.held = false ; });
+    canvas.addEventListener("pointerup", e => { if (e.button === 2) pointer.held = false; });
     canvas.addEventListener("contextmenu", e => e.preventDefault());
+
+    select.addEventListener("change", () => {
+        location.hash = select.value;
+        location.reload();
+    });
+    example.addEventListener("click", e => {
+        for (let m of markers) {
+            while (m.n > 0) {
+                m.n--;
+                click(m.x, m.y);
+            }
+	}
+    });
+    run.addEventListener("click", () => {
+        running = !running;
+        run.textContent = running ? "Pause" : "Run";
+    });
+    reset.addEventListener("click", () => location.reload());
 }
 
-function tick() {
-    if (pointer.held) click(pointer.x, pointer.y, 1000);
+function tick(time = 0) {
+    if (pointer.held) {
+        const [x, y] = snap(pointer.x, pointer.y);
+        click(x, y, 1000);
+    } else if (running) {
+        click(markers[0].x, markers[0].y, 1000);
+    }
     update();
+    draw_guides(time);
     requestAnimationFrame(tick);
 }
 

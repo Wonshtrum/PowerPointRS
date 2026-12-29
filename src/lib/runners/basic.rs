@@ -254,7 +254,7 @@ impl<H: HitTest> Presentation<H> {
             cache_data: CacheData {
                 update: false,
                 start: 0,
-                end: shapes_dyn.len(),
+                end: shapes_dyn.len() - 1,
             },
             states_dyn: shapes_dyn,
             states_const: shapes_const,
