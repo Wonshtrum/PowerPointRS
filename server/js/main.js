@@ -53,27 +53,27 @@ const run = document.getElementById("run");
 
 const TEXTS = [
     "This slide runs a bubble sort on a list in reverse order. "
-        + "The sequence is not baked in: the animations probe the sizes of the shapes to compare them, "
+        + "The sequence is not hard-coded: the animations probe the sizes of the shapes to compare them, "
         + "so they can be edited in PowerPoint without touching the animations.",
     "This slide runs an elementary cellular automaton: a row of cells, each 0 or 1, where the next state of a cell "
         + "depends on itself and its two neighbours. That makes 8 possible neighbourhoods, and choosing "
-        + "the outcome of each one gives a rule. You can chose both the rule and the first generation. "
-	+ "The example is rule 110 with a single alive cell on the right.",
+        + "the outcome of each one gives a rule. You can choose both the rule and the first generation. "
+	+ "The example is rule 110 with a single live cell on the right.",
     "This slide runs Conway's Game of Life. You can click on any cell to toggle its state. "
-	+ "You can kill cells while it is running."
+	+ "You can kill cells while it is running. "
 	+ "The example is a glider gun.",
     "This slide runs the Wireworld cellular automaton. You can click on any cell to toggle its state. "
 	+ "You can create wires as it is running. "
 	+ "The example is a loop.",
     "This slide runs an 8-bit CPU inspired by the 6502, with 3 registers (X, Y, A) and 16 bytes of memory. "
 	+ "You can click on: <ul>"
-	+ "<li>the <i>target</i> (once) to reveal the unset lines (in red)"
+	+ "<li>the <i>target</i> (once) to reveal the unset lines (in red)</li>"
 	+ "<li>any RAM bit set or unset lines (in green and red respectively)</li>"
-	+ "<li>any register bit set or unset lines"
-	+ "<li>any ISA mnemonic (in red) to get the corresponding opcode in register A"
+	+ "<li>any register bit set or unset lines</li>"
+	+ "<li>any ISA mnemonic (in red) to get the corresponding opcode in register A</li>"
 	+ "</ul>The example program multiplies 5 by 6 through repeated addition.",
     "This slide runs a Brainfuck editor and interpreter. "
-	+ "You can click on the cells of the tape to cycle the symbols and write a small program, then see it run. "
+	+ "You can click on the cells of the tape to cycle the symbols and write a small program, then watch it run. "
 	+ "The example program prints HELLO WORLD.",
 ];
 
@@ -88,7 +88,7 @@ async function init() {
     const wasmBuf = await fs_fetch(
         "Wonshtrum", "Binaries", "master",
         ["../target/wasm32-unknown-unknown/release/pptbin.wasm"],
-        { rootPath: "powerpointrs", extensions: ["wasm"] },
+        { rootPath: "powerpointrs", extensions: ["wasm"], fallback: "pptbin.wasm" },
     );
     wasm = await WebAssembly.instantiate(wasmBuf, {
         "pptrs": {

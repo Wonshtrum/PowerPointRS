@@ -1,3 +1,4 @@
+use std::fmt::Write;
 use std::time::{Duration, Instant};
 
 use powerpointrs::{
@@ -59,7 +60,11 @@ pub struct Report {
 }
 
 /// Every runner x every scenario. The first runner is the reference for the correctness column.
-pub fn bench(runners: &[(&'static str, Builder)], jobs: impl Iterator<Item = Job>) -> Vec<Report> {
+pub fn bench(
+    runners: &[(&'static str, Builder)],
+    jobs: impl Iterator<Item = Job>,
+    quiet: bool,
+) -> Vec<Report> {
     let mut reports = Vec::new();
     for Job {
         name: label,
@@ -99,10 +104,15 @@ pub fn bench(runners: &[(&'static str, Builder)], jobs: impl Iterator<Item = Job
             match matches_reference {
                 None => {
                     println!("ref");
-                    println!("{}", runner.render_term(1., Color::WHITE));
+                    if !quiet {
+                        println!("{}", runner.render_term(1., Color::WHITE));
+                    }
                 }
                 Some(false) => {
-                    println!("diff!\n{}", runner.render_term(1., Color::WRONG));
+                    println!("diff!");
+                    if !quiet {
+                        println!("{}", runner.render_term(1., Color::WRONG));
+                    }
                 }
                 Some(true) => println!("ok"),
             }
@@ -111,8 +121,15 @@ pub fn bench(runners: &[(&'static str, Builder)], jobs: impl Iterator<Item = Job
     reports
 }
 
+#[derive(Debug, Clone, Copy)]
+pub enum ReportFormat {
+    Ascii,
+    Svg,
+    Csv,
+}
+
 #[allow(clippy::print_literal)]
-pub fn print(reports: &[Report]) {
+pub fn render_ascii(reports: &[Report]) -> String {
     let width = reports
         .iter()
         .map(|r| r.scenario.len())
@@ -120,8 +137,8 @@ pub fn print(reports: &[Report]) {
         .unwrap_or(15)
         .max(15)
         + 1;
-    println!(
-        "{:<width$} {:<15} {:>9} {:>10} {:>10} {:>11} {:>9} {:>9} {:>10} {:>10}  {}",
+    let mut out = format!(
+        "{:<width$} {:<15} {:>9} {:>10} {:>10} {:>11} {:>9} {:>9} {:>10} {:>10}  {}\n",
         "scenario",
         "runner",
         "build ms",
@@ -142,7 +159,8 @@ pub fn print(reports: &[Report]) {
             Some(true) => "ok".to_string(),
             Some(false) => "MISMATCH".to_string(),
         };
-        println!(
+        _ = writeln!(
+            out,
             "{:<width$} {:<15} {:>9.2} {:>10.0} {:>10.2} {:>11.0} {:>8.2}x {:>9} {:>10} {:>10}  {}",
             r.scenario,
             r.runner,
@@ -157,4 +175,74 @@ pub fn print(reports: &[Report]) {
             check
         );
     }
+    out
+}
+
+pub fn render_csv(reports: &[Report]) -> String {
+    let mut out = String::from("scenario, runner, build ms, setup µs, run ms, ns/click, speedup, updates, clicks, hit-tests, check\n");
+    for r in reports {
+        let s = &r.stats;
+        let per_click = s.run_time.as_nanos() as f64 / s.clicks.max(1) as f64;
+        let check = match r.matches_reference {
+            None => format!("ref {:08x}", r.checksum as u32),
+            Some(true) => "ok".to_string(),
+            Some(false) => "MISMATCH".to_string(),
+        };
+        _ = writeln!(
+            out,
+            "{}, {}, {:.2}, {:.0}, {:.2}, {:.0}, {:.2}, {}, {}, {}, {}",
+            r.scenario,
+            r.runner,
+            r.build_time.as_secs_f64() * 1e3,
+            s.setup_time.as_secs_f64() * 1e6,
+            s.run_time.as_secs_f64() * 1e3,
+            per_click,
+            r.speedup,
+            s.updates,
+            s.clicks,
+            s.iters,
+            check
+        );
+    }
+    out
+}
+
+pub fn render_svg(reports: &[Report]) -> String {
+    let ns = |r: &Report| r.stats.run_time.as_nanos() as f64 / r.stats.clicks.max(1) as f64;
+    let max = reports.iter().map(ns).fold(10f64, f64::max).log2().ceil();
+    let (left, plot, row) = (260., 520., 18.);
+    let mut out = String::new();
+    let mut y = 0.;
+    let mut last = "";
+    for r in reports {
+        if r.scenario != last {
+            last = &r.scenario;
+            y += 8.;
+            _ = write!(
+                out,
+                r#"<text x="8" y="{}" font-weight="bold">{last}</text>"#,
+                y + 13.
+            );
+            y += row;
+        }
+        let (value, width) = (ns(r), ns(r).log2().max(1.) / max * plot);
+        let color = if r.matches_reference == Some(false) {
+            "#d33"
+        } else {
+            "#09f"
+        };
+        _ = write!(
+            out,
+            r#"<text x="{x}" y="{ty}" text-anchor="end">{name}</text><rect x="{left}" y="{y}" width="{width:.1}" height="14" fill="{color}"/><text x="{vx:.1}" y="{ty}">{value:.0}</text>"#,
+            x = left - 8.,
+            ty = y + 11.,
+            name = r.runner,
+            vx = left + width + 6.,
+        );
+        y += row;
+    }
+    let height = y + 10.;
+    format!(
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="860" height="{height}" font-family="monospace" font-size="12"><rect width="100%" height="100%" fill="#fff"/>{out}</svg>"##
+    )
 }

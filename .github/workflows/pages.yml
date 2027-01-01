@@ -1,0 +1,43 @@
+name: pages
+on:
+  push:
+    branches: [master]
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v6
+      - name: Install Rust
+        run: |
+          rustup toolchain install stable --profile minimal --target wasm32-unknown-unknown
+          rustup default stable
+
+      - name: Test
+        run: |
+          cargo test --release -F pptx_format
+          cargo run --release -- check rule110 -l -p rows=5 cols=5
+
+      - name: Build artifacts
+        run: |
+          cargo build --release --target wasm32-unknown-unknown
+          cargo run --release -- bench -q -f svg -o bench.svg
+          cp target/wasm32-unknown-unknown/release/pptbin.wasm server/
+          cp bench.svg server/
+
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: server
+      - id: deploy
+        uses: actions/deploy-pages@v5

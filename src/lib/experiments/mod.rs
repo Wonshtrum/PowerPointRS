@@ -40,7 +40,7 @@ pub const FAMILIES: &[Family] = &[
     Family {
         name: "cpu",
         params: &["bytes"],
-        presets: &[&[16], &[65536]],
+        presets: &[&[16], &[4096]],
         build: |v| cpu(v[0]),
     },
     Family {

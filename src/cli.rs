@@ -1,6 +1,6 @@
 use std::{
     hash::{Hash, Hasher},
-    io::BufRead,
+    io::{BufRead, Write},
     thread,
     time::Duration,
 };
@@ -13,7 +13,7 @@ use powerpointrs::{
     Color,
 };
 
-use crate::bench::{self, Job};
+use crate::bench::{self, Job, ReportFormat};
 
 #[derive(Parser)]
 struct Cli {
@@ -33,6 +33,12 @@ enum Command {
         /// Runners to use (repeatable), all of them if omitted
         #[arg(short, long)]
         runner: Vec<String>,
+        #[arg(short, long, default_value = "ascii", value_parser = parse_format)]
+        format: ReportFormat,
+        #[arg(short, long)]
+        output: Option<String>,
+        #[arg(short, long)]
+        quiet: bool,
     },
     /// Check slide and runner behavior
     Check {
@@ -105,6 +111,15 @@ fn parse_wait(s: &str) -> Result<Duration, String> {
         .and_then(|n| n.parse().ok())
         .map(|n| Duration::from_millis(n))
         .ok_or_else(|| String::from("expected `<n>ms`"))
+}
+
+fn parse_format(f: &str) -> Result<ReportFormat, String> {
+    match f {
+        "ascii" => Ok(ReportFormat::Ascii),
+        "csv" => Ok(ReportFormat::Csv),
+        "svg" => Ok(ReportFormat::Svg),
+        f => Err(format!("unknown format \"{f}\"")),
+    }
 }
 
 fn family(name: &str) -> Result<&'static Family, String> {
@@ -329,6 +344,9 @@ fn execute(command: Command) -> Result<(), String> {
             families,
             options,
             runner,
+            format,
+            output,
+            quiet,
         } => {
             let runners = select(&runner)?;
             let plain =
@@ -360,7 +378,19 @@ fn execute(command: Command) -> Result<(), String> {
             let jobs = jobs
                 .iter()
                 .map(|(f, v)| job(f, v, case).expect("checked above"));
-            bench::print(&bench::bench(&runners, jobs));
+
+            let reports = bench::bench(&runners, jobs, quiet);
+            let render = match format {
+                ReportFormat::Ascii => bench::render_ascii(&reports),
+                ReportFormat::Csv => bench::render_csv(&reports),
+                ReportFormat::Svg => bench::render_svg(&reports),
+            };
+            if let Some(path) = output {
+                let mut file = std::fs::File::create(path).unwrap();
+                file.write_all(render.as_bytes()).unwrap();
+            } else {
+                println!("{render}");
+            }
             Ok(())
         }
         Command::Check {
@@ -447,6 +477,9 @@ pub fn main() {
             case: None,
         },
         runner: Vec::new(),
+        format: ReportFormat::Ascii,
+        output: None,
+        quiet: false,
     });
     if let Err(e) = execute(command) {
         eprintln!("error: {e}");

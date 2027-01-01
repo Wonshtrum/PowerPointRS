@@ -312,7 +312,7 @@ function ensureStyles() {
     document.head.appendChild(style);
 }
 
-function buildPopup() {
+function buildPopup(key) {
     const overlay = document.createElement("div");
     overlay.className = "ffx-overlay";
 
@@ -360,6 +360,14 @@ function buildPopup() {
         tabsBar.appendChild(tabBtn);
         contentWrap.appendChild(content);
     });
+        const tabBtn = document.createElement("span");
+        tabBtn.className = "ffx-tab";
+        tabBtn.textContent = "Reset";
+        tabsBar.appendChild(tabBtn);
+        tabBtn.addEventListener("click", () => {
+            clearLastSelection(key);
+            location.reload();
+        });
 
     header.append(tabsBar, closeBtn);
     popup.append(header, contentWrap);
@@ -512,8 +520,8 @@ function renderDropTab(container, onSelect, { extensions } = {}) {
 // "change artifact" button)
 // ---------------------------------------------------------------------------
 
-function showPickerPopup({ user, repo, branch, localPaths, rootPath, extensions, onPick, onCancel }) {
-    const ui = buildPopup();
+function showPickerPopup({ key, user, repo, branch, localPaths, rootPath, extensions, onPick, onCancel }) {
+    const ui = buildPopup(key);
     document.body.appendChild(ui.overlay);
 
     let settled = false;
@@ -613,7 +621,7 @@ function attachChangeButton({ key, user, repo, branch, localPaths, rootPath, ext
 
     btn.addEventListener("click", () => {
         showPickerPopup({
-            user, repo, branch, localPaths, rootPath, extensions,
+            key, user, repo, branch, localPaths, rootPath, extensions,
             onPick: (bufferPromise, sel) => {
                 bufferPromise
                     .then(() => {
@@ -655,7 +663,7 @@ function fs_fetch(user, repo, branch, localPaths = [], options = {}) {
     return new Promise((resolve, reject) => {
         const openPicker = () => {
             showPickerPopup({
-                user, repo, branch, localPaths, rootPath, extensions,
+                key, user, repo, branch, localPaths, rootPath, extensions,
                 onPick: (bufferPromise, selection) => {
                     bufferPromise
                         .then((buf) => {
@@ -673,6 +681,24 @@ function fs_fetch(user, repo, branch, localPaths = [], options = {}) {
 
         const remembered = loadLastSelection(key);
         if (!remembered) {
+            if (options.fallback) {
+                if (showChangeButton) {
+                    attachChangeButton({ key, user, repo, branch, localPaths, rootPath, extensions });
+                }
+                fetch(options.fallback)
+                    .then((r) => {
+                        if (r.ok) resolve(r.arrayBuffer());
+			else {
+                            console.warn(`fs_fetch: fallback "${options.fallback}" failed (${r.status})`);
+                            openPicker();
+                        }
+                    })
+                    .catch((err) => {
+                        console.warn(`fs_fetch: fallback "${options.fallback}" failed (${err})`);
+                        openPicker();
+                    });
+                return;
+            }
             openPicker();
             return;
         }
